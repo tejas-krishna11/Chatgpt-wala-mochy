@@ -1,0 +1,58 @@
+{
+  "name": "mochy-desktop",
+  "version": "0.1.0",
+  "description": "A Windows desktop companion inspired by Mochy Music 8.4.1",
+  "main": "src/main.js",
+  "author": "Mochy Desktop contributors",
+  "license": "GPL-3.0",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable",
+    "pack": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^45.3.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.mochyy.mochymusic.desktop",
+    "productName": "Mochy Desktop",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "LICENSE",
+      "UPSTREAM.md"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Mochy-Desktop-Setup-${version}.${ext}",
+      "icon": "src/assets/icons/mochy.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mochy Desktop",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "Mochy-Desktop-${version}-Portable.${ext}"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

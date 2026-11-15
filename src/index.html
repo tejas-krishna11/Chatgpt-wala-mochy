@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1c1c1c" />
+  <title>Mochy Desktop</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="welcome-screen" class="welcome-screen" aria-label="Welcome to mochy">
+    <div class="welcome-drag-region"></div>
+    <div class="window-controls welcome-window-controls" aria-label="Window controls">
+      <button class="window-control" data-window="minimize" title="Minimize" aria-label="Minimize">&#x2014;</button>
+      <button class="window-control" data-window="maximize" title="Maximize" aria-label="Maximize">&#x25A1;</button>
+      <button class="window-control close" data-window="close" title="Close" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="welcome-words" id="welcome-words" aria-hidden="true"></div>
+    <div class="welcome-title" id="welcome-title">
+      <div class="welcome-kicker">Welcome to</div>
+      <div class="welcome-brand">mochy</div>
+    </div>
+    <div class="welcome-character-wrap" id="welcome-character-wrap" aria-hidden="true">
+      <div class="girl-art" id="girl-art">
+        <img class="girl-layer girl-base" src="./assets/welcome/onboarding_girl_base.webp" alt="" />
+        <div class="girl-phone">
+          <div class="girl-phone-screen">
+            <svg class="mochy-mark" viewBox="0 0 128 139" aria-hidden="true">
+              <path d="M105.5 48.35c16.67 9.62 16.67 33.68 0 43.3L50 123.69C33.33 133.32 12.5 121.29 12.5 102.04V37.96C12.5 18.71 33.33 6.68 50 16.31l55.5 32.04Z" fill="none" stroke="currentColor" stroke-width="19" stroke-linejoin="round" />
+              <path d="m39 64 11.5-14L62 64m-9.675 13c1.546 8.439 11.543 23.704 32.619 24.92" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </div>
+        <img class="girl-layer girl-eye eye-left" src="./assets/welcome/onboarding_girl_eye_l.webp" alt="" />
+        <img class="girl-layer girl-eye eye-right" src="./assets/welcome/onboarding_girl_eye_r.webp" alt="" />
+        <img class="girl-layer girl-eye-closed eye-left-closed" src="./assets/welcome/onboarding_girl_eye_l_closed.webp" alt="" />
+        <img class="girl-layer girl-eye-closed eye-right-closed" src="./assets/welcome/onboarding_girl_eye_r_closed.webp" alt="" />
+        <img class="girl-layer girl-mouth" src="./assets/welcome/onboarding_girl_mouth.webp" alt="" />
+        <img class="girl-layer girl-hair" src="./assets/welcome/onboarding_girl_hair.webp" alt="" />
+        <img class="girl-layer girl-motion" src="./assets/welcome/onboarding_girl_motion.webp" alt="" />
+        <img class="girl-layer girl-hand" src="./assets/welcome/onboarding_girl_phone_hand.webp" alt="" />
+      </div>
+    </div>
+    <div class="welcome-fade"></div>
+    <div class="welcome-bottom" id="welcome-bottom">
+      <div class="welcome-closer">Let's start listening!</div>
+      <div class="welcome-instruction">Tap anywhere to continue</div>
+    </div>
+    <div class="welcome-hint">Press Enter ↵</div>
+  </div>
+
+  <div id="app-shell" class="app-shell" aria-hidden="true">
+    <aside class="sidebar">
+      <div class="sidebar-brand-row">
+        <div class="brand-mark"><svg viewBox="0 0 128 139" aria-hidden="true"><path d="M105.5 48.35c16.67 9.62 16.67 33.68 0 43.3L50 123.69C33.33 133.32 12.5 121.29 12.5 102.04V37.96C12.5 18.71 33.33 6.68 50 16.31l55.5 32.04Z" fill="none" stroke="currentColor" stroke-width="19" stroke-linejoin="round"/><path d="m39 64 11.5-14L62 64m-9.675 13c1.546 8.439 11.543 23.704 32.619 24.92" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="brand-name">mochy<span>DESKTOP</span></div>
+      </div>
+
+      <div class="sidebar-section-label">DISCOVER</div>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-page="home"><span class="nav-icon" data-icon="home"></span><span>Home</span><span class="nav-indicator"></span></button>
+        <button class="nav-item" data-page="search"><span class="nav-icon" data-icon="search"></span><span>Search</span></button>
+        <button class="nav-item" data-page="library"><span class="nav-icon" data-icon="library"></span><span>Library</span></button>
+      </nav>
+
+      <div class="sidebar-section-label collection-label">YOUR COLLECTION</div>
+      <nav class="main-nav" aria-label="Your collection">
+        <button class="nav-item" data-page="playlists"><span class="nav-icon" data-icon="listMusic"></span><span>Playlists</span></button>
+        <button class="nav-item" data-page="downloads"><span class="nav-icon" data-icon="download"></span><span>Downloads</span></button>
+        <button class="nav-item" data-page="artists"><span class="nav-icon" data-icon="users"></span><span>Artists</span></button>
+        <button class="nav-item" data-page="albums"><span class="nav-icon" data-icon="disc"></span><span>Albums</span></button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-footer-card">
+        <div class="footer-orbit"><span></span><span></span><span></span></div>
+        <div class="footer-card-title">Your sound, your space.</div>
+        <div class="footer-card-copy">A home for all the music you love.</div>
+      </div>
+      <button class="nav-item settings-nav" data-page="settings"><span class="nav-icon" data-icon="settings"></span><span>Settings</span></button>
+      <div class="sidebar-version">MOCHY DESKTOP <span>0.1.0 · PHASE 1</span></div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-drag-region"></div>
+        <div class="breadcrumbs"><span class="breadcrumb-dot"></span><span id="current-section">Home</span></div>
+        <div class="topbar-actions">
+          <label class="global-search" id="global-search-wrap">
+            <span class="nav-icon" data-icon="search"></span>
+            <input id="global-search" type="search" placeholder="Search your music" autocomplete="off" />
+            <kbd>Ctrl K</kbd>
+          </label>
+          <button class="round-icon-button" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme"><span data-icon="sunMoon"></span></button>
+          <div class="topbar-divider"></div>
+          <div class="profile-chip"><div class="profile-avatar">M</div><div class="profile-copy"><strong>Music lover</strong><span>Local profile</span></div></div>
+          <div class="window-controls app-window-controls" aria-label="Window controls">
+            <button class="window-control" data-window="minimize" title="Minimize" aria-label="Minimize">&#x2014;</button>
+            <button class="window-control" data-window="maximize" title="Maximize" aria-label="Maximize">&#x25A1;</button>
+            <button class="window-control close" data-window="close" title="Close" aria-label="Close">&#x2715;</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="page-scroll" id="page-scroll">
+        <section class="page active" data-page-view="home">
+          <div class="page-eyebrow">YOUR PERSONAL MUSIC SPACE</div>
+          <div class="home-heading-row">
+            <div><h1>Feel the music<span class="heading-period">.</span></h1><p class="page-subtitle">A little space for whatever you're feeling today.</p></div>
+            <div class="date-pill"><span class="date-sparkle">✳</span><span id="today-label">MADE FOR YOUR MOMENT</span></div>
+          </div>
+          <div class="hero-card">
+            <div class="hero-content">
+              <div class="hero-pill"><span class="hero-pill-dot"></span> YOUR NEXT LISTENING SESSION</div>
+              <div class="hero-title">Let the right<br/><em>sound find you.</em></div>
+              <p>Bring your music together. Your library starts here.</p>
+              <button class="primary-button" data-go="library">Explore your library <span class="button-arrow">↗</span></button>
+            </div>
+            <div class="hero-art" aria-hidden="true"><div class="hero-disc disc-one"></div><div class="hero-disc disc-two"></div><div class="hero-disc disc-three"></div><div class="hero-star">✳</div><div class="hero-wave wave-one"></div><div class="hero-wave wave-two"></div><div class="hero-wave wave-three"></div></div>
+            <div class="hero-card-index">01 <span>/</span> 03</div>
+          </div>
+          <div class="section-heading-row"><div><h2>Pick up the vibe</h2><p>Quick ways into your music</p></div><button class="text-action" data-go="library">Open library <span>→</span></button></div>
+          <div class="quick-grid">
+            <button class="quick-card quick-library" data-go="library"><span class="quick-icon" data-icon="library"></span><span class="quick-card-title">Your library</span><span class="quick-card-subtitle">All your music in one place</span><span class="quick-card-arrow">↗</span></button>
+            <button class="quick-card quick-search" data-go="search"><span class="quick-icon" data-icon="search"></span><span class="quick-card-title">Find something</span><span class="quick-card-subtitle">Search artists and tracks</span><span class="quick-card-arrow">↗</span></button>
+            <button class="quick-card quick-playlists" data-go="playlists"><span class="quick-icon" data-icon="listMusic"></span><span class="quick-card-title">Your playlists</span><span class="quick-card-subtitle">Collections for every mood</span><span class="quick-card-arrow">↗</span></button>
+          </div>
+          <div class="phase-note"><span class="phase-note-mark">✦</span><span><strong>Phase 1 foundation</strong> — the desktop shell is ready. Music importing and playback are being added in the next phase.</span></div>
+        </section>
+
+        <section class="page" data-page-view="search">
+          <div class="page-eyebrow">DISCOVER YOUR NEXT FAVOURITE</div><h1>Search<span class="heading-period">.</span></h1><p class="page-subtitle">Look through your music space. Online providers arrive in a later phase.</p>
+          <div class="search-page-box"><span data-icon="search"></span><input id="page-search" type="search" placeholder="What do you want to hear?" autocomplete="off"/><kbd>Enter</kbd></div>
+          <div class="section-heading-row"><div><h2>Start with a feeling</h2><p>Explore the places you'll be able to search</p></div></div>
+          <div class="search-category-grid">
+            <button class="search-category category-one" data-search-term="Artists"><span>01 / PEOPLE</span><strong>Artists</strong><small>Find the voices behind the music</small></button>
+            <button class="search-category category-two" data-search-term="Albums"><span>02 / RECORDS</span><strong>Albums</strong><small>Explore complete bodies of work</small></button>
+            <button class="search-category category-three" data-search-term="Tracks"><span>03 / TRACKS</span><strong>Songs</strong><small>Go straight to the good part</small></button>
+          </div>
+          <div class="empty-search-result" id="search-result"><span class="empty-search-orbit">⌕</span><strong>Your search space is ready</strong><p>Type a song, artist or album above. Search connections will be added after the desktop foundation.</p></div>
+        </section>
+
+        <section class="page" data-page-view="library">
+          <div class="page-eyebrow">YOUR MUSIC, ALL TOGETHER</div><h1>Library<span class="heading-period">.</span></h1><p class="page-subtitle">Your collection, organised your way.</p>
+          <div class="library-empty-card"><div class="library-illustration"><div class="library-sleeve sleeve-back"></div><div class="library-sleeve sleeve-front"><span>♪</span></div><div class="library-orbit"></div></div><div class="library-empty-copy"><div class="hero-pill"><span class="hero-pill-dot"></span> YOUR COLLECTION STARTS HERE</div><h2>A blank canvas.<br/><em>A thousand soundtracks.</em></h2><p>Choose a music folder on your PC. Folder indexing and local playback are part of Phase 2.</p><button class="primary-button" id="choose-folder">Choose music folder <span class="button-arrow">↗</span></button><div class="selected-folder" id="selected-folder"></div></div></div>
+          <div class="library-tips"><div><span class="tip-number">01</span><strong>Your folders</strong><p>Point Mochy to where your music lives.</p></div><div><span class="tip-number">02</span><strong>Your metadata</strong><p>Artists, albums and artwork will be organised together.</p></div><div><span class="tip-number">03</span><strong>Your listening</strong><p>Pick up where you left off across your library.</p></div></div>
+        </section>
+
+        <section class="page" data-page-view="playlists">
+          <div class="page-eyebrow">SOUNDTRACK EVERY SIDE OF YOU</div><h1>Playlists<span class="heading-period">.</span></h1><p class="page-subtitle">Little worlds made from the songs you love.</p>
+          <div class="feature-placeholder"><div class="placeholder-graphic playlist-graphic"><span>♫</span><i></i><b></b></div><div><div class="hero-pill"><span class="hero-pill-dot"></span> COMING IN A LATER PHASE</div><h2>Your moods deserve<br/><em>their own soundtrack.</em></h2><p>Create, edit and organise playlists. This screen is ready; playlist data and playback will follow.</p><button class="secondary-button" data-go="library">Go to your library <span>→</span></button></div></div>
+        </section>
+
+        <section class="page" data-page-view="downloads">
+          <div class="page-eyebrow">AVAILABLE OFFLINE</div><h1>Downloads<span class="heading-period">.</span></h1><p class="page-subtitle">Music you've saved, ready whenever you are.</p>
+          <div class="feature-placeholder"><div class="placeholder-graphic download-graphic"><span>↓</span><i></i></div><div><div class="hero-pill"><span class="hero-pill-dot"></span> COMING IN A LATER PHASE</div><h2>Your music.<br/><em>Even offline.</em></h2><p>Supported-source downloads and download management will be added after the core player.</p><button class="secondary-button" data-go="search">Explore search <span>→</span></button></div></div>
+        </section>
+
+        <section class="page" data-page-view="artists">
+          <div class="page-eyebrow">THE PEOPLE BEHIND THE SOUND</div><h1>Artists<span class="heading-period">.</span></h1><p class="page-subtitle">Your favourite voices, all in one place.</p><div class="simple-empty"><span data-icon="users"></span><strong>No artists yet</strong><p>Add your music folder in Library to start building your collection.</p><button class="secondary-button" data-go="library">Open library <span>→</span></button></div>
+        </section>
+
+        <section class="page" data-page-view="albums">
+          <div class="page-eyebrow">A WHOLE WORLD IN ONE RECORD</div><h1>Albums<span class="heading-period">.</span></h1><p class="page-subtitle">The long-form stories in your collection.</p><div class="simple-empty"><span data-icon="disc"></span><strong>Your album shelf is waiting</strong><p>Your albums will appear here once local music scanning is ready.</p><button class="secondary-button" data-go="library">Open library <span>→</span></button></div>
+        </section>
+
+        <section class="page" data-page-view="settings">
+          <div class="page-eyebrow">MAKE MOCHY FEEL LIKE YOURS</div><h1>Settings<span class="heading-period">.</span></h1><p class="page-subtitle">A few details about your desktop experience.</p>
+          <div class="settings-list">
+            <div class="setting-row"><div><strong>Appearance</strong><p>Switch between dark and light themes.</p></div><button class="secondary-button" id="settings-theme">Toggle theme</button></div>
+            <div class="setting-row"><div><strong>Welcome screen</strong><p>Replay the original Mochy-style welcome page.</p></div><button class="secondary-button" id="replay-welcome">Replay welcome</button></div>
+            <div class="setting-row"><div><strong>Application</strong><p>Mochy Desktop · Phase 1 foundation · Version 0.1.0</p></div><span class="setting-badge">PREVIEW BUILD</span></div>
+          </div>
+          <div class="license-note"><strong>Open-source note</strong><p>This desktop adaptation reuses welcome artwork from Mochy Music 8.4.1 and includes its GPL-3.0 license. See the included UPSTREAM.md and LICENSE files.</p></div>
+        </section>
+      </div>
+
+      <footer class="mini-player">
+        <button class="mini-track" id="open-full-player" aria-label="Open full player"><div class="mini-cover"><span>♪</span></div><div class="mini-track-copy"><strong>Nothing playing yet</strong><span>Your next favourite track</span></div><span class="mini-heart">♡</span></button>
+        <div class="mini-controls"><div class="mini-buttons"><button class="player-icon disabled" title="Previous" aria-label="Previous track"><span data-icon="skipBack"></span></button><button class="play-button" id="play-toggle" title="Play" aria-label="Play"><span data-icon="play"></span></button><button class="player-icon disabled" title="Next" aria-label="Next track"><span data-icon="skipForward"></span></button></div><div class="progress-row"><span>0:00</span><div class="progress-track"><div class="progress-fill"></div></div><span>0:00</span></div></div>
+        <div class="mini-extra"><button class="player-icon disabled" title="Lyrics arrive in Phase 3" aria-label="Lyrics"><span data-icon="mic2"></span></button><button class="player-icon disabled" title="Queue arrives in Phase 2" aria-label="Queue"><span data-icon="listMusic"></span></button><div class="volume-control"><span data-icon="volume"></span><div class="volume-track"><span></span></div></div><button class="player-icon" id="expand-player" title="Full player" aria-label="Full player"><span data-icon="maximize2"></span></button></div>
+      </footer>
+
+      <div class="full-player-overlay" id="full-player-overlay" aria-hidden="true">
+        <button class="full-player-close" id="close-full-player" aria-label="Close full player">↓</button>
+        <div class="full-player-content"><div class="full-player-art"><div class="full-player-record"><span>mochy</span></div></div><div class="full-player-meta"><div class="page-eyebrow">NOW PLAYING</div><h2>Nothing playing yet</h2><p>Your next favourite track</p><div class="full-player-progress"><span>0:00</span><div class="progress-track"><div class="progress-fill"></div></div><span>0:00</span></div><div class="full-player-controls"><button class="player-icon disabled" aria-label="Previous"><span data-icon="skipBack"></span></button><button class="play-button large" id="full-play-toggle" aria-label="Play"><span data-icon="play"></span></button><button class="player-icon disabled" aria-label="Next"><span data-icon="skipForward"></span></button></div><div class="full-player-caption">The player interface is in place. Audio playback is the next development phase.</div></div></div>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
