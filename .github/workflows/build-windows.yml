@@ -1,3 +1,4 @@
+
 name: Build Mochy Desktop for Windows
 
 on:
@@ -5,7 +6,7 @@ on:
   push:
     branches:
       - main
-    - master
+      - master
 
 permissions:
   contents: read
