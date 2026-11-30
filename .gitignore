@@ -1,94 +1,44 @@
-# Built application & library files
-*.apk
-*.aar
-*.ap_
-*.aab
-*.dex
-*.dm
-*.class
-bin/
-gen/
-out/
-app/release
-app/universal*/
-app/arm64*/
-app/armeabi*/
-app/x86*/
+# rust build output, several gigs and rebuilt by cargo
+target/
 
-# Gradle files & caches
-.gradle/
-.gradle-home/
-.gradle-codex/
-build/
-local.properties
+# packaged release installers and binaries (.dmg, .exe, etc.)
+dist/
 
-# IDE & Editor files
-.idea/
-*.iml
-.navigation/
-captures/
-.vscode/
-.DS_Store
+# tauri regenerates these capability schemas on every build
+src-tauri/gen/schemas/
 
-# Tool & AI Caches - yes im using ai please contribute so were not like alone at doing these things :3
-# got any problem with this? wel wel well sorry son i cant help you :3
+# unmerged scratch work that stays on this machine
+.build-parts/
+
+# ai assistant notes and settings
 .claude/
 CLAUDE.md
-.agents/
+CLAUDE.local.md
 AGENTS.md
-.kotlin/
-assetscon/
-apk-generated/
-.build_number
+GEMINI.md
+.gemini/
+.codex/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.aider*
+.continue/
+.copilot/
+.github/copilot-instructions.md
 
-# Notes & plans
-plan.md
-implementation_plan.md
-transcript_*.txt
-docs/*
-!docs/index.html
-!docs/.nojekyll
-!docs/assets/
-!docs/wiki/
-!docs/modules/
+# os junk
+.DS_Store
+Thumbs.db
+desktop.ini
 
-# Logs, crash dumps & API response dumps
-*.log
-logcat*.txt
-*_log.txt
-*_logs.txt
-crash*.txt
-app/*.json
+# editors
+.vscode/
+.idea/
+*.swp
+*~
 
-# Keystores
-app/persistent-debug.keystore
-
-# Native & C++ build outputs
-.externalNativeBuild
-.cxx/
-*.so
-*.bin
-
-# Scratch files in the repo root (not part of the build)
-/test_*
-/Test*.kt
-/fix_*
-/get_*.py
-/*.svg
-/app_src_*
-/NEW-UI/
-/old-player/
-/jadx/
-/jadx.zip
-
-# Misc
-*.py
-!scripts/*.py
+# local env and logs
 .env
-output-metadata.json
-vcs.xml
-lint/
-
-# Windows desktop build output
-desktop/node_modules/
-desktop/dist/
+.env.*
+*.log
