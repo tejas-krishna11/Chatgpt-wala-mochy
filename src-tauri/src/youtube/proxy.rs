@@ -1,3 +1,4 @@
+use crate::downloads::DownloadManager;
 use crate::link::http::{write_response, Response};
 use crate::link::LinkHub;
 use crate::local::LocalMusic;
@@ -28,6 +29,7 @@ pub struct ProxyContext {
     pub local: Arc<LocalMusic>,
     pub link: Arc<LinkHub>,
     pub ext_streams: Arc<RwLock<HashMap<String, ExternalStreamEntry>>>,
+    pub downloads: Arc<DownloadManager>,
 }
 
 pub async fn start_proxy(ctx: ProxyContext) -> u16 {
@@ -157,6 +159,16 @@ async fn handle_connection(
     if let Some(id) = bare.strip_prefix("/local/") {
         let response = match ctx.local.get(id).await {
             Some(track) => Response::ranged_file(range_header.as_deref(), PathBuf::from(&track.path), track.bytes, &track.mime).await,
+            None => Response::status(404, ""),
+        };
+        write_response(&mut socket, response, is_head).await?;
+        return Ok(());
+    }
+
+    // an offline downloaded song, served with full HTTP Range support
+    if let Some(id) = bare.strip_prefix("/download/") {
+        let response = match ctx.downloads.get(id).await {
+            Some(track) => Response::ranged_file(range_header.as_deref(), PathBuf::from(&track.file_path), track.bytes, &track.mime).await,
             None => Response::status(404, ""),
         };
         write_response(&mut socket, response, is_head).await?;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod downloads;
 mod integrations;
 mod library;
 mod link;
@@ -7,6 +8,7 @@ mod local;
 mod lyrics;
 mod menu;
 mod metadata;
+mod modules;
 mod palette;
 mod sources;
 mod youtube;
@@ -14,13 +16,16 @@ mod youtube;
 use crate::library::{AppSettings, Library, LibrarySnapshot, LocalPlaylist, PlayerSession, ProviderMeta};
 use crate::link::{DeviceView, LinkHub, LinkStateView, PairingView, PlayerMirror, RemoteFile, RemoteView};
 use crate::local::LocalMusic;
-use crate::lyrics::models::{Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery};
+use crate::downloads::{DownloadManager, DownloadedTrack};
+use crate::lyrics::models::{Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, Script};
 use crate::lyrics::parser::LyricsParser;
 use crate::lyrics::service::LyricsService;
+use crate::modules::{ModuleManager, ModuleManifest};
 use crate::palette::{Palette, PaletteCache};
 use crate::integrations::IntegrationsService;
 use crate::metadata::{AboutSongInfo, CanvasResult, MetadataService};
-use crate::sources::{ResolvedSource, SourceResolver};
+use crate::sources::SourceResolver;
+use base64::Engine;
 use crate::youtube::innertube::InnerTube;
 use crate::youtube::models::*;
 use crate::youtube::proxy::ExternalStreamEntry;
@@ -43,6 +48,8 @@ pub struct AppState {
     pub metadata: Arc<MetadataService>,
     pub integrations: Arc<IntegrationsService>,
     pub ext_streams: Arc<RwLock<HashMap<String, ExternalStreamEntry>>>,
+    pub downloads: Arc<DownloadManager>,
+    pub modules: Arc<ModuleManager>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -325,13 +332,41 @@ async fn lyrics_all_candidates(
         if let Some(raw) = state.local.sidecar_lyrics(&song.id).await {
             if let Some(mut lyrics) = LyricsParser::parse(&raw, LyricsProvider::LrcLib) {
                 lyrics.provider_name = "Lyrics file".into();
-                extra.push(LyricsCandidate { provider: LyricsProvider::LrcLib, lyrics });
+                let sample: String = lyrics
+                    .lines
+                    .iter()
+                    .take(40)
+                    .map(|l| l.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                extra.push(LyricsCandidate {
+                    id: "local-sidecar".to_string(),
+                    provider: LyricsProvider::LrcLib,
+                    provider_name: "Lyrics file".to_string(),
+                    lyrics,
+                    order: 0,
+                    script: Script::dominant(&sample),
+                });
             }
         }
         if let Some(raw) = state.local.embedded_lyrics(&song.id).await {
             if let Some(mut lyrics) = LyricsParser::parse(&raw, LyricsProvider::LrcLib) {
                 lyrics.provider_name = "Embedded lyrics".into();
-                extra.push(LyricsCandidate { provider: LyricsProvider::LrcLib, lyrics });
+                let sample: String = lyrics
+                    .lines
+                    .iter()
+                    .take(40)
+                    .map(|l| l.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                extra.push(LyricsCandidate {
+                    id: "local-embedded".to_string(),
+                    provider: LyricsProvider::LrcLib,
+                    provider_name: "Embedded lyrics".to_string(),
+                    lyrics,
+                    order: 0,
+                    script: Script::dominant(&sample),
+                });
             }
         }
     }
@@ -479,6 +514,9 @@ async fn settings_update(
         tokio::spawn(async move {
             local.rescan(folders).await;
         });
+    }
+    if before.ytm_cookie != updated.ytm_cookie {
+        state.innertube.set_cookie(updated.ytm_cookie.clone()).await;
     }
     let metas = updated.provider_metas();
     Ok((updated, metas))
@@ -1149,6 +1187,467 @@ async fn csv_import(app: AppHandle, state: State<'_, AppState>) -> Result<Option
     Ok(Some(state.library.snapshot().await))
 }
 
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkImportSummary {
+    pub provider: String,
+    pub playlist_name: String,
+    pub imported_count: usize,
+    pub total_count: usize,
+    pub warning: Option<String>,
+    pub snapshot: LibrarySnapshot,
+}
+
+#[tauri::command]
+async fn import_playlist_link(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<LinkImportSummary, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return Err("Paste a playlist or album link first.".to_string());
+    }
+
+    // Handle YouTube / YouTube Music playlist links directly via InnerTube
+    if trimmed.contains("youtube.com") || trimmed.contains("youtu.be") {
+        let list_id = regex::Regex::new(r"[?&]list=([A-Za-z0-9_-]+)")
+            .ok()
+            .and_then(|re| re.captures(trimmed))
+            .map(|c| c[1].to_string())
+            .or_else(|| {
+                regex::Regex::new(r"music\.youtube\.com/(?:browse|playlist)/((?:VL|MPREb_)?[A-Za-z0-9_-]+)")
+                    .ok()
+                    .and_then(|re| re.captures(trimmed))
+                    .map(|c| c[1].to_string())
+            })
+            .ok_or_else(|| "Paste a YouTube or YouTube Music playlist link with list=...".to_string())?;
+
+        let page = state.innertube.playlist(&list_id).await?;
+        let name = if page.title.is_empty() {
+            "YouTube Import".to_string()
+        } else {
+            page.title.clone()
+        };
+        let total = page.songs.len();
+        let playlist = state.library.create_playlist(name.clone()).await;
+        for song in page.songs {
+            state.library.add_to_playlist(song, &playlist.id).await;
+        }
+        let snapshot = state.library.snapshot().await;
+        return Ok(LinkImportSummary {
+            provider: "YouTube Music".to_string(),
+            playlist_name: name,
+            imported_count: total,
+            total_count: total,
+            warning: None,
+            snapshot,
+        });
+    }
+
+    // Handle Spotify, Apple Music, Deezer, SoundCloud
+    let parsed = state.integrations.fetch_link_playlist(trimmed).await?;
+    let total = parsed.tracks.len();
+    let playlist = state.library.create_playlist(parsed.playlist_name.clone()).await;
+    let mut imported = 0usize;
+    for (title, artist, _album) in parsed.tracks.into_iter().take(150) {
+        let query = if artist.is_empty() {
+            title.clone()
+        } else {
+            format!("{} {}", title, artist)
+        };
+        if let Ok(res) = state.innertube.search(&query, "songs").await {
+            if let Some(YTItem::Song(song)) = res.items.into_iter().next() {
+                state.library.add_to_playlist(song, &playlist.id).await;
+                imported += 1;
+            }
+        }
+    }
+    let snapshot = state.library.snapshot().await;
+    Ok(LinkImportSummary {
+        provider: parsed.provider,
+        playlist_name: parsed.playlist_name,
+        imported_count: imported,
+        total_count: total,
+        warning: parsed.warning,
+        snapshot,
+    })
+}
+
+// ------------------------------------------------------------------ YouTube Music Account, Downloads, Modules, Shazam & Cloud
+
+#[tauri::command]
+async fn yt_set_cookie(state: State<'_, AppState>, cookie: String) -> Result<Value, String> {
+    let trimmed = cookie.trim().to_string();
+    state.innertube.set_cookie(trimmed.clone()).await;
+    state.library.set_ytm_cookie(trimmed).await;
+    state.innertube.account_info().await
+}
+
+#[tauri::command]
+async fn yt_account_info(state: State<'_, AppState>) -> Result<Value, String> {
+    state.innertube.account_info().await
+}
+
+#[tauri::command]
+async fn yt_sync_library(state: State<'_, AppState>) -> Result<Value, String> {
+    let (liked_songs, playlists) = state.innertube.sync_liked_and_playlists().await?;
+    let merged_likes = state.library.merge_ytm_liked(&liked_songs).await;
+    let snapshot = state.library.snapshot().await;
+    let pl_views: Vec<Value> = playlists
+        .into_iter()
+        .map(|(id, title)| serde_json::json!({ "id": id, "title": title }))
+        .collect();
+    Ok(serde_json::json!({
+        "likedFetched": liked_songs.len(),
+        "likedAdded": merged_likes,
+        "playlists": pl_views,
+        "snapshot": snapshot,
+    }))
+}
+
+#[tauri::command]
+async fn yt_like_remote(
+    state: State<'_, AppState>,
+    video_id: String,
+    liked: bool,
+) -> Result<(), String> {
+    state.innertube.like_remote(&video_id, liked).await
+}
+
+#[tauri::command]
+async fn yt_video_stream(state: State<'_, AppState>, video_id: String) -> Result<Value, String> {
+    let mut info = state.innertube.video_stream(&video_id).await?;
+    let port = state.innertube.get_proxy_port().await;
+    if port != 0 {
+        let headers: Vec<(String, String)> = info
+            .get("headers")
+            .and_then(|h| h.as_object())
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if let Some(video_url) = info.get("videoUrl").and_then(|v| v.as_str()).map(str::to_string) {
+            let key = uuid::Uuid::new_v4().to_string();
+            {
+                let mut map = state.ext_streams.write().await;
+                if map.len() > 256 {
+                    map.clear();
+                }
+                map.insert(
+                    key.clone(),
+                    ExternalStreamEntry {
+                        url: video_url,
+                        headers: headers.clone(),
+                        content_type: "video/mp4".to_string(),
+                    },
+                );
+            }
+            if let Some(obj) = info.as_object_mut() {
+                obj.insert(
+                    "videoProxyUrl".to_string(),
+                    Value::String(format!("http://127.0.0.1:{}/ext-stream/{}", port, key)),
+                );
+            }
+        }
+
+        if let Some(audio_url) = info.get("audioUrl").and_then(|v| v.as_str()).map(str::to_string) {
+            let key = uuid::Uuid::new_v4().to_string();
+            {
+                let mut map = state.ext_streams.write().await;
+                map.insert(
+                    key.clone(),
+                    ExternalStreamEntry {
+                        url: audio_url,
+                        headers,
+                        content_type: "audio/mp4".to_string(),
+                    },
+                );
+            }
+            if let Some(obj) = info.as_object_mut() {
+                obj.insert(
+                    "audioProxyUrl".to_string(),
+                    Value::String(format!("http://127.0.0.1:{}/ext-stream/{}", port, key)),
+                );
+            }
+        }
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+async fn lib_get_transitions(state: State<'_, AppState>) -> Result<HashMap<String, Value>, String> {
+    Ok(state.library.get_playlist_transitions().await)
+}
+
+#[tauri::command]
+async fn lib_set_transition(
+    state: State<'_, AppState>,
+    key: String,
+    value: Value,
+) -> Result<(), String> {
+    state.library.set_playlist_transition(key, value).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn downloads_list(state: State<'_, AppState>) -> Result<Vec<DownloadedTrack>, String> {
+    Ok(state.downloads.list().await)
+}
+
+#[tauri::command]
+async fn download_song(
+    state: State<'_, AppState>,
+    song: SongItem,
+    stream_url: Option<String>,
+    headers: Option<Vec<(String, String)>>,
+    ext: Option<String>,
+    lyrics_text: Option<String>,
+) -> Result<DownloadedTrack, String> {
+    let (resolved_url, resolved_headers, resolved_ext) = match stream_url.filter(|u| !u.trim().is_empty()) {
+        Some(url) => (
+            url,
+            headers.unwrap_or_default(),
+            ext.unwrap_or_else(|| "m4a".to_string()),
+        ),
+        None => {
+            let info = state.innertube.stream(&song.id, true).await?;
+            let hdrs: Vec<(String, String)> = info.headers.into_iter().collect();
+            let inferred_ext = if info.codec.eq_ignore_ascii_case("opus") {
+                "webm".to_string()
+            } else {
+                "m4a".to_string()
+            };
+            (info.url, hdrs, ext.unwrap_or(inferred_ext))
+        }
+    };
+
+    let cover_bytes = if song.thumbnail.starts_with("http://") || song.thumbnail.starts_with("https://") {
+        match state.innertube.http.get(&song.thumbnail).send().await {
+            Ok(resp) if resp.status().is_success() => resp.bytes().await.ok().map(|b| b.to_vec()),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    state
+        .downloads
+        .download_song(
+            &state.innertube.stream_http,
+            song,
+            &resolved_url,
+            &resolved_headers,
+            &resolved_ext,
+            cover_bytes,
+            lyrics_text,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn download_delete(state: State<'_, AppState>, song_id: String) -> Result<(), String> {
+    state.downloads.delete(&song_id).await
+}
+
+fn sanitize_filename(raw: &str) -> String {
+    raw.chars()
+        .map(|c| match c {
+            '/' | '\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+#[tauri::command]
+async fn download_export_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    song_id: String,
+) -> Result<bool, String> {
+    let Some(track) = state.downloads.get(&song_id).await else {
+        return Err("Downloaded track not found.".to_string());
+    };
+    let Some(src_path) = state.downloads.file_path(&song_id).await else {
+        return Err("Downloaded audio file is missing on disk.".to_string());
+    };
+    let artist = track.song.artist_names();
+    let base = if artist.is_empty() {
+        track.song.title.clone()
+    } else {
+        format!("{} - {}", artist, track.song.title)
+    };
+    let default_name = format!("{}.{}", sanitize_filename(&base), track.ext);
+    let ext_filter = track.ext.clone();
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("Audio", &[ext_filter.as_str()])
+        .save_file(move |file| {
+            let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+        });
+    let Some(dest_path) = rx.await.ok().flatten() else {
+        return Ok(false);
+    };
+    tokio::fs::copy(&src_path, &dest_path)
+        .await
+        .map_err(|e| format!("Failed exporting audio file: {}", e))?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn modules_list(state: State<'_, AppState>) -> Result<Vec<ModuleManifest>, String> {
+    Ok(state.modules.list().await)
+}
+
+#[tauri::command]
+async fn modules_install(
+    state: State<'_, AppState>,
+    manifest_json: String,
+) -> Result<ModuleManifest, String> {
+    state.modules.install_json(&manifest_json).await
+}
+
+#[tauri::command]
+async fn modules_toggle(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<ModuleManifest, String> {
+    state.modules.toggle(&id, enabled).await
+}
+
+#[tauri::command]
+async fn modules_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.modules.remove(&id).await
+}
+
+#[tauri::command]
+async fn shazam_recognize(
+    state: State<'_, AppState>,
+    signature_uri: String,
+    sample_ms: u64,
+) -> Result<Value, String> {
+    state
+        .integrations
+        .shazam_recognize(&signature_uri, sample_ms)
+        .await
+}
+
+#[tauri::command]
+async fn cloud_backup_upload(
+    state: State<'_, AppState>,
+    provider: String,
+    access_token: String,
+    path: String,
+) -> Result<(), String> {
+    let json = state.library.export_json().await?;
+    match provider.trim().to_ascii_lowercase().as_str() {
+        "dropbox" => {
+            state
+                .integrations
+                .dropbox_upload(&access_token, &path, json)
+                .await
+        }
+        "onedrive" => {
+            state
+                .integrations
+                .onedrive_upload(&access_token, &path, json)
+                .await
+        }
+        other => Err(format!("Unsupported cloud backup provider: {}", other)),
+    }
+}
+
+#[tauri::command]
+async fn cloud_backup_download(
+    state: State<'_, AppState>,
+    provider: String,
+    access_token: String,
+    path: String,
+) -> Result<Option<(AppSettings, LibrarySnapshot)>, String> {
+    let raw = match provider.trim().to_ascii_lowercase().as_str() {
+        "dropbox" => {
+            state
+                .integrations
+                .dropbox_download(&access_token, &path)
+                .await?
+        }
+        "onedrive" => {
+            state
+                .integrations
+                .onedrive_download(&access_token, &path)
+                .await?
+        }
+        other => return Err(format!("Unsupported cloud backup provider: {}", other)),
+    };
+    let snap = state.library.import_json(&raw).await?;
+    let settings = state.library.get_settings().await;
+    state.innertube.set_cookie(settings.ytm_cookie.clone()).await;
+    Ok(Some((settings, snap)))
+}
+
+#[tauri::command]
+async fn check_app_update(
+    state: State<'_, AppState>,
+    repo: String,
+    current_version: Option<String>,
+) -> Result<Value, String> {
+    let ver = current_version
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+    state.integrations.check_github_update(&repo, &ver).await
+}
+
+#[tauri::command]
+async fn save_png_base64(
+    app: AppHandle,
+    data_base64: String,
+    default_name: Option<String>,
+) -> Result<bool, String> {
+    let clean = data_base64
+        .trim()
+        .split_once(',')
+        .map(|(_, b64)| b64)
+        .unwrap_or(data_base64.trim());
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean)
+        .map_err(|e| format!("Invalid PNG base64 data: {}", e))?;
+    let file_name = default_name
+        .filter(|n| !n.trim().is_empty())
+        .map(|n| {
+            if n.to_ascii_lowercase().ends_with(".png") {
+                sanitize_filename(&n)
+            } else {
+                format!("{}.png", sanitize_filename(&n))
+            }
+        })
+        .unwrap_or_else(|| "mochy-share-card.png".to_string());
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&file_name)
+        .add_filter("PNG Image", &["png"])
+        .save_file(move |file| {
+            let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+        });
+    let Some(path) = rx.await.ok().flatten() else {
+        return Ok(false);
+    };
+    tokio::fs::write(path, bytes)
+        .await
+        .map_err(|e| format!("Failed saving PNG: {}", e))?;
+    Ok(true)
+}
+
 fn main() {
     let innertube = InnerTube::new();
     let lyrics = LyricsService::new(innertube.clone());
@@ -1161,13 +1660,17 @@ fn main() {
     let integrations = Arc::new(IntegrationsService::new());
     let ext_streams: Arc<RwLock<HashMap<String, ExternalStreamEntry>>> =
         Arc::new(RwLock::new(HashMap::new()));
+    let downloads = DownloadManager::new(&library.data_dir());
+    let modules = ModuleManager::new(&library.data_dir());
 
     let proxy = youtube::proxy::ProxyContext {
         innertube: innertube.clone(),
         local: local.clone(),
         link: link.clone(),
         ext_streams: ext_streams.clone(),
+        downloads: downloads.clone(),
     };
+    let innertube_for_setup = innertube.clone();
     let link_for_setup = link.clone();
     let local_for_setup = local.clone();
     let library_for_setup = library.clone();
@@ -1185,6 +1688,8 @@ fn main() {
             metadata,
             integrations,
             ext_streams,
+            downloads,
+            modules,
         })
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -1194,10 +1699,13 @@ fn main() {
                 youtube::proxy::start_proxy(proxy).await;
             });
             tauri::async_runtime::spawn(async move {
+                let settings = library_for_setup.get_settings().await;
+                if !settings.ytm_cookie.is_empty() {
+                    innertube_for_setup.set_cookie(settings.ytm_cookie).await;
+                }
                 link_for_setup.start(handle.clone()).await;
                 // the shared folders are read again on every launch; only new or changed files are opened
-                let folders = library_for_setup.get_settings().await.shared_folders;
-                let count = local_for_setup.rescan(folders).await;
+                let count = local_for_setup.rescan(settings.shared_folders).await;
                 let _ = handle.emit("local://changed", count);
             });
             Ok(())
@@ -1277,6 +1785,27 @@ fn main() {
             webdav_download,
             csv_export,
             csv_import,
+            import_playlist_link,
+            yt_set_cookie,
+            yt_account_info,
+            yt_sync_library,
+            yt_like_remote,
+            yt_video_stream,
+            lib_get_transitions,
+            lib_set_transition,
+            downloads_list,
+            download_song,
+            download_delete,
+            download_export_file,
+            modules_list,
+            modules_install,
+            modules_toggle,
+            modules_remove,
+            shazam_recognize,
+            cloud_backup_upload,
+            cloud_backup_download,
+            check_app_update,
+            save_png_base64,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mochy");

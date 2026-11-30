@@ -54,6 +54,7 @@
     swap: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v14M4.5 7.5L8 4l3.5 3.5M16 20V6M12.5 16.5L16 20l3.5-3.5"/></svg>`,
     clock: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>`,
     sparkles: `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2L14.4 8.6L21 11L14.4 13.4L12 20L9.6 13.4L3 11L9.6 8.6L12 2Z"/></svg>`,
+    mic: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>`,
     pin: `<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>`,
     pointer: `<svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor"><path d="M6.5 4.2c0-1.1 1.2-1.8 2.1-1.2l11.6 7.8c.8.5.8 1.8 0 2.4L8.6 21c-.9.6-2.1-.1-2.1-1.2V4.2z"/></svg>`,
     gachaDie: (spinning) => `
@@ -381,15 +382,46 @@
   let userLyricsScrollUntil = 0;
   let lastMediaPosUpdate = 0;
 
+  async function saveSettingsNow() {
+    const res = await invoke("settings_update", { settings: state.settings });
+    if (Array.isArray(res)) {
+      state.settings = res[0];
+      state.providers = res[1];
+    }
+  }
+
+  async function onImportedBackupNow(newSettings, newSnap) {
+    state.settings = { ...state.settings, ...(newSettings || {}) };
+    state.library = newSnap || state.library;
+    applyAllSettingsEffects();
+    renderSidebar();
+    renderHomeTab();
+  }
+
+  async function toggleLikeSong(song) {
+    if (!song || !song.id) return;
+    state.library = await invoke("lib_toggle_like", { song });
+    if (state.settings.ytmCookie && !song.source) {
+      invoke("yt_like_remote", { videoId: song.id, liked: isLiked(song.id) }).catch(() => {});
+    }
+  }
+
   function parityCtx() {
     return {
       invoke,
       audio,
+      state,
+      settings: state.settings,
+      saveSettings: saveSettingsNow,
       showError,
+      playSong,
+      onImportedBackup: onImportedBackupNow,
       proxyImg,
       getSettings: () => state.settings,
       getVolume: () => state.volume,
       isMuted: () => state.isMuted,
+      applyAllEffects: applyAllSettingsEffects,
+      renderFullPlayer,
       onSongEdited: (song, edit) => {
         if (!song) return;
         const applyTo = (s) => {
@@ -684,6 +716,26 @@
         approxDuration: song.duration || null
       };
     }
+    // Check offline downloads first so downloaded tracks play instantaneously offline
+    try {
+      const downloads = await invoke("downloads_list");
+      if (Array.isArray(downloads) && downloads.length) {
+        const dl = downloads.find((d) => d && (d.id === song.id || d.songId === song.id || d.videoId === song.id));
+        if (dl && (dl.proxyUrl || dl.path || dl.filePath || dl.url)) {
+          return {
+            ...dl,
+            url: dl.proxyUrl || (dl.path || dl.filePath ? `http://127.0.0.1:${state.proxyPort}/download/${encodeURIComponent(song.id)}` : dl.url),
+            codec: dl.codec || "Offline Audio",
+            formatLabel: dl.formatLabel || "Offline Downloaded",
+            streamBadge: "Offline",
+            loudnessDb: dl.loudnessDb ?? null,
+            approxDuration: dl.duration || song.duration || null,
+            offline: true
+          };
+        }
+      }
+    } catch (_) {}
+
     const q = state.settings.prefs?.behaviour?.dataSaver
       ? "low"
       : state.settings.audioQuality || "auto";
@@ -1674,7 +1726,7 @@
     const nowLike = $("rp-now-like");
     if (nowLike && state.currentSong) {
       nowLike.onclick = async () => {
-        state.library = await invoke("lib_toggle_like", { song: state.currentSong });
+        await toggleLikeSong(state.currentSong);
         renderSidebar();
         renderAllPlayerSurfaces();
       };
@@ -3139,7 +3191,7 @@
       btn.onclick = async (e) => {
         e.stopPropagation();
         const song = JSON.parse(btn.dataset.likeSong);
-        state.library = await invoke("lib_toggle_like", { song });
+        await toggleLikeSong(song);
         btn.classList.toggle("liked", isLiked(song.id));
         btn.innerHTML = isLiked(song.id) ? ICONS.heartFilled : ICONS.heart;
         renderSidebar();
@@ -3211,7 +3263,10 @@
     container.innerHTML = `
       <div class="search-page-wrap">
         ${pageHeadHtml("Search")}
-        ${pillFieldHtml("search-input", "Songs, artists, albums, playlists", state.searchQuery)}
+        <div class="search-bar-row">
+          ${pillFieldHtml("search-input", "Songs, artists, albums, playlists", state.searchQuery)}
+          <button class="search-shazam-btn" id="search-shazam-btn" title="Recognize Song (Shazam)">${ICONS.mic}</button>
+        </div>
         <div id="search-body" class="search-body"></div>
       </div>
     `;
@@ -3228,6 +3283,13 @@
         setSearchMode("typing");
       }
     });
+    const shazamBtn = $("search-shazam-btn");
+    if (shazamBtn) {
+      shazamBtn.onclick = () => {
+        if (window.MochyParity2?.openShazamModal) window.MochyParity2.openShazamModal(parityCtx());
+        else showError("Song recognition module not loaded");
+      };
+    }
     syncSearchFieldLook();
     renderSearchBody();
   }
@@ -4034,8 +4096,16 @@
           title: pl.name,
           subtitle: `${songs.length} songs`,
           coverUrl: pl.covers?.[0] || songThumb(songs[0]),
-          songs
+          songs,
+          extraActionHtml: `<button class="pill-action-btn secondary" id="detail-mixit-btn">${ICONS.sparkles} <span>MixIt DJ</span></button>`
         });
+        const mixItBtn = $("detail-mixit-btn");
+        if (mixItBtn) {
+          mixItBtn.onclick = () => {
+            if (window.MochyParity2?.openMixItModal) window.MochyParity2.openMixItModal(pl, songs, parityCtx());
+            else showError("MixIt DJ module not loaded");
+          };
+        }
       } else if (route.type === "album") {
         const page = await invoke("yt_album", { browseId: route.id });
         renderSongCollectionDetail(container, {
@@ -4176,8 +4246,13 @@
 
     container.innerHTML = `
       <div style="padding:90px var(--gutter) 36px;">
-        <span class="detail-type">${esc(recap.monthLabel)}</span>
-        <h1 class="detail-title" style="margin:4px 0 18px;">Your Listening Recap</h1>
+        <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px;">
+          <div>
+            <span class="detail-type">${esc(recap.monthLabel)}</span>
+            <h1 class="detail-title" style="margin:4px 0 0;">Your Listening Recap</h1>
+          </div>
+          <button class="pill-action-btn primary" id="recap-watch-story-btn">${ICONS.sparkles} <span>Watch Recap Story</span></button>
+        </div>
         <div style="display:flex;gap:16px;margin-bottom:26px;flex-wrap:wrap;">
           <div style="background:var(--surface);padding:16px 22px;border-radius:12px;">
             <div style="font-size:24px;font-weight:800;">${recap.plays}</div>
@@ -4223,6 +4298,13 @@
       </div>
     `;
 
+    const storyBtn = $("recap-watch-story-btn");
+    if (storyBtn) {
+      storyBtn.onclick = () => {
+        if (window.MochyParity2?.openRecapStoriesModal) window.MochyParity2.openRecapStoriesModal(recap, parityCtx());
+        else showError("Recap Stories module not loaded");
+      };
+    }
     container.querySelectorAll("[data-recap-artist]").forEach((btn) => {
       const id = btn.dataset.recapArtist;
       if (id) btn.onclick = () => pushRoute({ type: "artist", id });
@@ -4571,7 +4653,10 @@
       <canvas id="ambient-canvas"></canvas>
       <div class="full-player-topbar">
         <button class="fp-sleep-badge ${window.MochyParity?.getSleepTimerLabel() ? "" : "hidden"}" id="fp-sleep-badge" data-sleep-badge title="Sleep Timer">${window.MochyParity?.getSleepTimerLabel() ? `⏱ ${esc(window.MochyParity.getSleepTimerLabel())}` : ""}</button>
-        <button class="fp-parity-pill" id="fp-style-btn" title="Switch Player Style">${esc(window.MochyParity?.PLAYER_STYLES.find((s) => s.id === (state.settings.prefs?.nowPlaying?.playerStyle || "flagship"))?.label || "Flagship")}</button>
+        <button class="fp-parity-pill" id="fp-style-btn" title="Switch Player Style">${esc(([...(window.MochyParity?.PLAYER_STYLES || []), { id: "ipod", label: "iPod Classic" }, { id: "lyrics", label: "Lyrics Only" }]).find((s) => s.id === (state.settings.prefs?.nowPlaying?.playerStyle || "flagship"))?.label || "Flagship")}</button>
+        ${song ? `<button class="fp-parity-pill" id="fp-video-btn" title="Toggle Music Video Mode">Video</button>` : ""}
+        ${song ? `<button class="fp-parity-pill" id="fp-share-btn" title="Create Share Card">Share</button>` : ""}
+        <button class="fp-parity-pill" id="fp-studio-btn" title="Open Player Studio">Studio</button>
         <button class="icon-btn" id="fp-sleep-btn" title="Sleep Timer">${ICONS.clock}</button>
         ${song ? `<button class="fp-parity-pill" id="fp-about-btn" title="About Song">About</button>` : ""}
         ${song ? `<button class="fp-parity-pill" id="fp-edit-btn" title="Edit Song Metadata">Edit</button>` : ""}
@@ -4670,7 +4755,7 @@
     const fpLike = $("fp-like-btn");
     if (fpLike && song) {
       fpLike.onclick = async () => {
-        state.library = await invoke("lib_toggle_like", { song });
+        await toggleLikeSong(song);
         renderSidebar();
         renderAllPlayerSurfaces();
       };
@@ -4695,21 +4780,67 @@
     const fpEdit = $("fp-edit-btn");
     if (fpEdit && song) fpEdit.onclick = () => window.MochyParity?.openSongEditModal(song, parityCtx());
 
+    const fpVideo = $("fp-video-btn");
+    if (fpVideo && song) {
+      fpVideo.onclick = () => {
+        if (window.MochyParity2?.toggleVideoMode) window.MochyParity2.toggleVideoMode(song, fp, parityCtx());
+        else showError("Music Video mode not loaded");
+      };
+    }
+    const fpShare = $("fp-share-btn");
+    if (fpShare && song) {
+      fpShare.onclick = () => {
+        if (window.MochyParity2?.openShareCardModal) window.MochyParity2.openShareCardModal(song, parityCtx());
+        else showError("Share Card module not loaded");
+      };
+    }
+    const fpStudio = $("fp-studio-btn");
+    if (fpStudio) {
+      fpStudio.onclick = () => {
+        if (window.MochyParity2?.openPlayerStudioModal) window.MochyParity2.openPlayerStudioModal(parityCtx());
+        else showError("Player Studio module not loaded");
+      };
+    }
+
+    const allPlayerStyles = [
+      ...(window.MochyParity?.PLAYER_STYLES || [
+        { id: "flagship", label: "Flagship" },
+        { id: "turntable", label: "Turntable" },
+        { id: "poster", label: "Poster" },
+        { id: "timeline", label: "Timeline" },
+        { id: "bedside", label: "Bedside" }
+      ]),
+      { id: "ipod", label: "iPod Classic" },
+      { id: "lyrics", label: "Lyrics Only" }
+    ];
+    const applyExtendedStyle = (styleId) => {
+      window.MochyParity?.applyFullPlayerStyle(fp, styleId);
+      const isIpod = styleId === "ipod";
+      const isLyrics = styleId === "lyrics";
+      if (isIpod || isLyrics) fp.classList.remove("fp-style-flagship");
+      fp.classList.toggle("fp-style-ipod", isIpod);
+      fp.classList.toggle("fp-style-lyrics", isLyrics);
+      if (isIpod) {
+        window.MochyParity2?.mountIpodWheel?.(fp, parityCtx());
+      } else {
+        fp.querySelector(".ipod-wheel")?.remove();
+      }
+    };
+
     const fpStyleBtn = $("fp-style-btn");
-    if (fpStyleBtn && window.MochyParity) {
+    if (fpStyleBtn) {
       fpStyleBtn.onclick = () => {
-        const styles = window.MochyParity.PLAYER_STYLES;
         const np = (state.settings.prefs.nowPlaying = state.settings.prefs.nowPlaying || {});
-        const curIdx = styles.findIndex((s) => s.id === (np.playerStyle || "flagship"));
-        const next = styles[(curIdx + 1) % styles.length];
+        const curIdx = allPlayerStyles.findIndex((s) => s.id === (np.playerStyle || "flagship"));
+        const next = allPlayerStyles[(curIdx + 1) % allPlayerStyles.length];
         np.playerStyle = next.id;
         fpStyleBtn.textContent = next.label;
-        window.MochyParity.applyFullPlayerStyle(fp, next.id);
+        applyExtendedStyle(next.id);
         invoke("settings_update", { settings: state.settings }).catch(() => {});
       };
     }
 
-    window.MochyParity?.applyFullPlayerStyle(fp, state.settings.prefs?.nowPlaying?.playerStyle || "flagship");
+    applyExtendedStyle(state.settings.prefs?.nowPlaying?.playerStyle || "flagship");
     if (song) {
       const deck = fp.querySelector(".fp-cover-deck");
       window.MochyParity?.fetchAndAttachCanvas(song, deck, state.settings.prefs, invoke);
@@ -4854,6 +4985,8 @@
         ${song.artists?.[0]?.id ? `<div class="ctx-sep"></div><button class="ctx-item" id="ctx-goto-artist">Go to Artist</button>` : ""}
         ${song.album?.id ? `<button class="ctx-item" id="ctx-goto-album">Go to Album</button>` : ""}
         <div class="ctx-sep"></div>
+        <button class="ctx-item" id="ctx-download-song">Download Offline</button>
+        <button class="ctx-item" id="ctx-share-card">Share Card…</button>
         <button class="ctx-item" id="ctx-about-song">About Song…</button>
         <button class="ctx-item" id="ctx-edit-song">Edit Song Metadata…</button>
       </div>
@@ -4879,10 +5012,23 @@
       window.MochyRemote?.reportPlayer();
       if (state.rightPaneOpen && state.rightPaneTab === "queue") renderRightPane();
     };
+    $("ctx-download-song").onclick = async () => {
+      try {
+        showError(`Downloading "${song.title}" for offline playback...`);
+        await invoke("download_song", { song });
+        showError(`Downloaded "${song.title}" for offline playback`);
+      } catch (e) {
+        showError(`Download failed: ${e}`);
+      }
+    };
+    $("ctx-share-card").onclick = () => {
+      if (window.MochyParity2?.openShareCardModal) window.MochyParity2.openShareCardModal(song, parityCtx());
+      else showError("Share Card module not loaded");
+    };
     $("ctx-about-song").onclick = () => window.MochyParity?.openAboutSongModal(song, parityCtx());
     $("ctx-edit-song").onclick = () => window.MochyParity?.openSongEditModal(song, parityCtx());
     $("ctx-toggle-like").onclick = async () => {
-      state.library = await invoke("lib_toggle_like", { song });
+      await toggleLikeSong(song);
       renderSidebar();
       renderAllPlayerSurfaces();
     };
@@ -5020,27 +5166,20 @@
   function settingsContext() {
     return {
       invoke,
+      audio,
+      state,
+      settings: state.settings,
+      playSong,
       showError,
+      getParityCtx: () => parityCtx(),
       getSettings: () => state.settings,
       getProviders: () => state.providers,
       getDeviceName: () => state.deviceName,
       applyAllEffects: applyAllSettingsEffects,
-      saveSettings: async () => {
-        const res = await invoke("settings_update", { settings: state.settings });
-        if (Array.isArray(res)) {
-          state.settings = res[0];
-          state.providers = res[1];
-        }
-      },
+      saveSettings: saveSettingsNow,
       onHomeRefresh: () => renderHomeTab(),
       onHeroAutoChange: () => scheduleHeroAutoAdvance(),
-      onImportedBackup: async (newSettings, newSnap) => {
-        state.settings = { ...state.settings, ...(newSettings || {}) };
-        state.library = newSnap || state.library;
-        applyAllSettingsEffects();
-        renderSidebar();
-        renderHomeTab();
-      },
+      onImportedBackup: onImportedBackupNow,
       getDiagnosticsText: () => {
         const cur = state.currentSong;
         const m = state.currentStreamMeta;
@@ -5106,7 +5245,7 @@
       },
       like: async () => {
         if (!state.currentSong) return;
-        state.library = await invoke("lib_toggle_like", { song: state.currentSong });
+        await toggleLikeSong(state.currentSong);
         renderSidebar();
         renderAllPlayerSurfaces();
       }
@@ -5282,6 +5421,9 @@
       state.volume = state.settings.playerVolume ?? 0.85;
       audio.setVolume(state.volume, false);
       applyAllSettingsEffects();
+      window.MochyI18n?.setLang?.(state.settings.prefs?.customisation?.language || "en");
+      window.MochyParity2?.applyCustomFonts?.(state.settings.prefs);
+      window.MochyParity2?.applyInstalledModules?.(parityCtx());
       if (state.settings.lyricsOpen) {
         state.rightPaneOpen = true;
         state.rightPaneTab = "lyrics";

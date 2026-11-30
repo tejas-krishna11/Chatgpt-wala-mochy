@@ -236,6 +236,92 @@
     };
   }
 
+  const TRANSITION_EFFECTS = [
+    { id: "crossfade", label: "Crossfade" },
+    { id: "lowpass", label: "Low-Pass Sweep" },
+    { id: "highpass", label: "High-Pass Sweep" },
+    { id: "echo", label: "Echo Out" },
+    { id: "reverb", label: "Reverb Wash" },
+    { id: "tapestop", label: "Tape Stop" },
+    { id: "backspin", label: "Vinyl Backspin" }
+  ];
+
+  function defaultStageState() {
+    return {
+      enabled: false,
+      roomW: 8.0,
+      roomD: 8.0,
+      roomH: 3.5,
+      damping: 0.35,
+      listenerX: 0.0,
+      listenerZ: 1.5,
+      listenerYaw: 0.0,
+      sources: [
+        { id: "vocal", label: "Vocals", x: 0.0, y: 0.0, z: -2.0, gain: 1.0 },
+        { id: "instruments", label: "Instruments", x: -2.2, y: 0.2, z: -1.4, gain: 0.9 },
+        { id: "bass", label: "Bass", x: 2.0, y: -0.2, z: -1.6, gain: 0.9 },
+        { id: "ambience", label: "Ambience", x: 0.0, y: 0.8, z: 2.2, gain: 0.7 }
+      ]
+    };
+  }
+
+  function normalizeStageState(input, prev) {
+    const base = prev ? JSON.parse(JSON.stringify(prev)) : defaultStageState();
+    if (!input || typeof input !== "object") return base;
+    if (typeof input.enabled === "boolean") base.enabled = input.enabled;
+    if (input.roomW !== undefined) base.roomW = clamp(input.roomW, 2, 30);
+    if (input.roomD !== undefined) base.roomD = clamp(input.roomD, 2, 30);
+    if (input.roomH !== undefined) base.roomH = clamp(input.roomH, 2, 16);
+    if (input.damping !== undefined) base.damping = clamp(input.damping, 0, 1);
+    if (input.listenerX !== undefined) base.listenerX = clamp(input.listenerX, -base.roomW / 2, base.roomW / 2);
+    if (input.listenerZ !== undefined) base.listenerZ = clamp(input.listenerZ, -base.roomD / 2, base.roomD / 2);
+    if (input.listenerYaw !== undefined) base.listenerYaw = Number(input.listenerYaw) || 0;
+    if (Array.isArray(input.sources) && input.sources.length) {
+      base.sources = input.sources.slice(0, 8).map((s, idx) => ({
+        id: String(s?.id || `src_${idx}`),
+        label: String(s?.label || `Source ${idx + 1}`),
+        x: clamp(s?.x ?? 0, -base.roomW / 2, base.roomW / 2),
+        y: clamp(s?.y ?? 0, -base.roomH / 2, base.roomH / 2),
+        z: clamp(s?.z ?? -1.5, -base.roomD / 2, base.roomD / 2),
+        gain: clamp(s?.gain ?? 1.0, 0, 2.0)
+      }));
+    }
+    return base;
+  }
+
+  function defaultMixerState() {
+    return {
+      enabled: false,
+      buses: [
+        { id: "master", label: "Master", gainDb: 0, pan: 0, muted: false, solo: false },
+        { id: "bass", label: "Bass (<180Hz)", gainDb: 0, pan: 0, muted: false, solo: false },
+        { id: "mids", label: "Mids (180-3.5k)", gainDb: 0, pan: 0, muted: false, solo: false },
+        { id: "highs", label: "Highs (>3.5kHz)", gainDb: 0, pan: 0, muted: false, solo: false }
+      ]
+    };
+  }
+
+  function normalizeMixerState(input, prev) {
+    const base = prev ? JSON.parse(JSON.stringify(prev)) : defaultMixerState();
+    if (!input || typeof input !== "object") return base;
+    if (typeof input.enabled === "boolean") base.enabled = input.enabled;
+    if (Array.isArray(input.buses)) {
+      const byId = new Map(base.buses.map((b) => [b.id, b]));
+      for (const b of input.buses) {
+        if (!b || !b.id) continue;
+        const cur = byId.get(b.id) || { id: String(b.id), label: String(b.label || b.id), gainDb: 0, pan: 0, muted: false, solo: false };
+        if (b.gainDb !== undefined) cur.gainDb = clamp(b.gainDb, -24, 12);
+        if (b.pan !== undefined) cur.pan = clamp(b.pan, -1, 1);
+        if (typeof b.muted === "boolean") cur.muted = b.muted;
+        if (typeof b.solo === "boolean") cur.solo = b.solo;
+        if (b.label) cur.label = String(b.label);
+        byId.set(cur.id, cur);
+      }
+      base.buses = ["master", "bass", "mids", "highs"].map((id) => byId.get(id)).filter(Boolean);
+    }
+    return base;
+  }
+
   function defaultAudioLabState() {
     return {
       eq: {
@@ -443,6 +529,34 @@
     let compressorNode = null;
     let loudnessGain = null;
 
+    // 3D HRTF Spatial Stage nodes
+    let stageState = defaultStageState();
+    let stageDampingFilter = null;
+    let stageOutGain = null;
+    let stageSourceNodes = []; // [{ id, filter, gain, panner }]
+
+    // 4-Bus Audio Mixer nodes
+    let mixerState = defaultMixerState();
+    let mixerInGain = null;
+    let mixerOutGain = null;
+    let mixerMasterIn = null;
+    let mixerBusNodes = null; // { master, bass, mids, highs }
+    let meterScratchL = new Float32Array(256);
+    let meterScratchR = new Float32Array(256);
+
+    // MixIt DJ Transition FX nodes
+    let transInGain = null;
+    let transFilter = null;
+    let transDryGain = null;
+    let transOutGain = null;
+    let transDelay = null;
+    let transDelayFb = null;
+    let transEchoWet = null;
+    let transRevConv = null;
+    let transRevWet = null;
+    let transCancelToken = 0;
+    let transTimers = [];
+
     let fxTopologyKey = "";
 
     const listeners = new Map();
@@ -516,9 +630,12 @@
       const useReverb = !!fxState.reverb.enabled;
       const useCrossfeed = !!fxState.spatial.crossfeedEnabled;
       const useEightD = !!fxState.spatial.eightDEnabled && typeof ctx.createStereoPanner === "function";
+      const useStage = !!stageState.enabled && typeof ctx.createPanner === "function";
+      const useMixer = !!mixerState.enabled;
       const useComp = !!fxState.compressorEnabled;
       const useLoudness = (fxState.loudnessBoostDb || 0) > 0.01;
-      const nextKey = `${useReverb ? 1 : 0}${useCrossfeed ? 1 : 0}${useEightD ? 1 : 0}${useComp ? 1 : 0}${useLoudness ? 1 : 0}`;
+      const stageCount = useStage ? (stageState.sources?.length || 1) : 0;
+      const nextKey = `${useReverb ? 1 : 0}${useCrossfeed ? 1 : 0}${useEightD ? 1 : 0}${useStage ? stageCount : 0}${useMixer ? 1 : 0}${useComp ? 1 : 0}${useLoudness ? 1 : 0}`;
 
       if (nextKey === fxTopologyKey) {
         syncFxParams();
@@ -541,6 +658,33 @@
       safeDisconnect(cfFilterL);
       safeDisconnect(cfFilterR);
       safeDisconnect(pannerNode);
+      safeDisconnect(stageDampingFilter);
+      safeDisconnect(stageOutGain);
+      for (const sn of stageSourceNodes) {
+        safeDisconnect(sn.filter);
+        safeDisconnect(sn.gain);
+        safeDisconnect(sn.panner);
+      }
+      stageSourceNodes = [];
+      safeDisconnect(mixerInGain);
+      safeDisconnect(mixerMasterIn);
+      safeDisconnect(mixerOutGain);
+      if (mixerBusNodes) {
+        for (const k of Object.keys(mixerBusNodes)) {
+          const b = mixerBusNodes[k];
+          safeDisconnect(b.f1);
+          safeDisconnect(b.f2);
+          safeDisconnect(b.gain);
+          safeDisconnect(b.pan);
+          safeDisconnect(b.splitter);
+          safeDisconnect(b.analyserL);
+          safeDisconnect(b.analyserR);
+        }
+      }
+      safeDisconnect(transInGain);
+      safeDisconnect(transFilter);
+      safeDisconnect(transDryGain);
+      safeDisconnect(transOutGain);
       safeDisconnect(compressorNode);
       safeDisconnect(loudnessGain);
       if (!useEightD) stopEightDOsc();
@@ -610,6 +754,152 @@
         tail = pannerNode;
       }
 
+      // 3b. 3D HRTF Spatial Stage (PannerNode with panningModel="HRTF", distanceModel="inverse")
+      if (useStage) {
+        if (!stageDampingFilter) {
+          stageDampingFilter = ctx.createBiquadFilter();
+          stageDampingFilter.type = "lowpass";
+          stageDampingFilter.frequency.value = 16000;
+        }
+        if (!stageOutGain) stageOutGain = ctx.createGain();
+        tail.connect(stageDampingFilter);
+
+        const sources = stageState.sources && stageState.sources.length ? stageState.sources : defaultStageState().sources;
+        const normScale = 1.0 / Math.max(1, Math.sqrt(sources.length));
+        for (const s of sources) {
+          const flt = ctx.createBiquadFilter();
+          if (s.id === "bass") {
+            flt.type = "lowpass";
+            flt.frequency.value = 260;
+            flt.Q.value = 0.7;
+          } else if (s.id === "vocal") {
+            flt.type = "peaking";
+            flt.frequency.value = 1800;
+            flt.Q.value = 0.9;
+            flt.gain.value = 2.5;
+          } else if (s.id === "ambience") {
+            flt.type = "highshelf";
+            flt.frequency.value = 3200;
+            flt.gain.value = 2.0;
+          } else {
+            flt.type = "peaking";
+            flt.frequency.value = 900;
+            flt.Q.value = 0.8;
+            flt.gain.value = 1.0;
+          }
+          const g = ctx.createGain();
+          g.gain.value = clamp(s.gain ?? 1.0, 0, 2.0) * normScale;
+          const p = ctx.createPanner();
+          p.panningModel = "HRTF";
+          p.distanceModel = "inverse";
+          p.refDistance = 1.0;
+          p.maxDistance = Math.max(stageState.roomW, stageState.roomD, stageState.roomH) * 2.5;
+          p.rolloffFactor = 0.8 + stageState.damping * 0.9;
+          p.coneInnerAngle = 360;
+          p.coneOuterAngle = 360;
+          p.coneOuterGain = 0;
+
+          stageDampingFilter.connect(flt);
+          flt.connect(g);
+          g.connect(p);
+          p.connect(stageOutGain);
+          stageSourceNodes.push({ id: s.id, filter: flt, gain: g, panner: p });
+        }
+        tail = stageOutGain;
+      }
+
+      // 3c. 4-Bus Audio Mixer (bass <180Hz, mids 180-3500Hz, highs >3500Hz -> master, each with stereo L/R Analysers)
+      if (useMixer) {
+        if (!mixerInGain) mixerInGain = ctx.createGain();
+        if (!mixerMasterIn) mixerMasterIn = ctx.createGain();
+        if (!mixerOutGain) mixerOutGain = ctx.createGain();
+
+        const makeStereoMeter = () => {
+          const splitter = ctx.createChannelSplitter(2);
+          const analyserL = ctx.createAnalyser();
+          const analyserR = ctx.createAnalyser();
+          analyserL.fftSize = 256;
+          analyserR.fftSize = 256;
+          analyserL.smoothingTimeConstant = 0.72;
+          analyserR.smoothingTimeConstant = 0.72;
+          splitter.connect(analyserL, 0);
+          splitter.connect(analyserR, 1);
+          return { splitter, analyserL, analyserR };
+        };
+
+        const createBus = (id) => {
+          const gain = ctx.createGain();
+          const pan = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
+          const meter = makeStereoMeter();
+          let f1 = null;
+          let f2 = null;
+          if (id === "bass") {
+            f1 = ctx.createBiquadFilter();
+            f1.type = "lowpass";
+            f1.frequency.value = 180;
+            f1.Q.value = 0.707;
+          } else if (id === "mids") {
+            f1 = ctx.createBiquadFilter();
+            f1.type = "highpass";
+            f1.frequency.value = 180;
+            f1.Q.value = 0.707;
+            f2 = ctx.createBiquadFilter();
+            f2.type = "lowpass";
+            f2.frequency.value = 3500;
+            f2.Q.value = 0.707;
+          } else if (id === "highs") {
+            f1 = ctx.createBiquadFilter();
+            f1.type = "highpass";
+            f1.frequency.value = 3500;
+            f1.Q.value = 0.707;
+          }
+          return { id, f1, f2, gain, pan, ...meter };
+        };
+
+        mixerBusNodes = {
+          bass: createBus("bass"),
+          mids: createBus("mids"),
+          highs: createBus("highs"),
+          master: createBus("master")
+        };
+
+        tail.connect(mixerInGain);
+        for (const id of ["bass", "mids", "highs"]) {
+          const b = mixerBusNodes[id];
+          let node = mixerInGain;
+          if (b.f1) { node.connect(b.f1); node = b.f1; }
+          if (b.f2) { node.connect(b.f2); node = b.f2; }
+          node.connect(b.gain);
+          node = b.gain;
+          if (b.pan) { node.connect(b.pan); node = b.pan; }
+          node.connect(b.splitter);
+          node.connect(mixerMasterIn);
+        }
+
+        const mb = mixerBusNodes.master;
+        mixerMasterIn.connect(mb.gain);
+        let mTail = mb.gain;
+        if (mb.pan) { mTail.connect(mb.pan); mTail = mb.pan; }
+        mTail.connect(mb.splitter);
+        mTail.connect(mixerOutGain);
+        tail = mixerOutGain;
+      }
+
+      // 3d. MixIt Transition FX Insert (unity allpass when idle, zero-glitch automation on trigger)
+      if (!transInGain) transInGain = ctx.createGain();
+      if (!transFilter) {
+        transFilter = ctx.createBiquadFilter();
+        transFilter.type = "allpass";
+        transFilter.frequency.value = 1000;
+      }
+      if (!transDryGain) transDryGain = ctx.createGain();
+      if (!transOutGain) transOutGain = ctx.createGain();
+      tail.connect(transInGain);
+      transInGain.connect(transFilter);
+      transFilter.connect(transDryGain);
+      transDryGain.connect(transOutGain);
+      tail = transOutGain;
+
       // 4. Dynamics Compressor
       if (useComp) {
         if (!compressorNode) {
@@ -675,6 +965,384 @@
         const boostDb = clamp(fxState.loudnessBoostDb, 0, 8);
         loudnessGain.gain.setTargetAtTime(Math.pow(10, boostDb / 20), now, 0.03);
       }
+
+      syncStageParams();
+      syncMixerParams();
+    }
+
+    function syncStageParams() {
+      if (!ctx || !stageState.enabled) return;
+      const now = ctx.currentTime;
+      const listener = ctx.listener;
+      const lx = stageState.listenerX || 0;
+      const lz = stageState.listenerZ || 0;
+      const yawRad = ((stageState.listenerYaw || 0) * Math.PI) / 180;
+      const fx = Math.sin(yawRad);
+      const fz = -Math.cos(yawRad);
+
+      if (listener) {
+        try {
+          if (listener.positionX) {
+            listener.positionX.setTargetAtTime(lx, now, 0.03);
+            listener.positionY.setTargetAtTime(0, now, 0.03);
+            listener.positionZ.setTargetAtTime(lz, now, 0.03);
+          } else if (typeof listener.setPosition === "function") {
+            listener.setPosition(lx, 0, lz);
+          }
+          if (listener.forwardX) {
+            listener.forwardX.setTargetAtTime(fx, now, 0.03);
+            listener.forwardY.setTargetAtTime(0, now, 0.03);
+            listener.forwardZ.setTargetAtTime(fz, now, 0.03);
+            listener.upX.setTargetAtTime(0, now, 0.03);
+            listener.upY.setTargetAtTime(1, now, 0.03);
+            listener.upZ.setTargetAtTime(0, now, 0.03);
+          } else if (typeof listener.setOrientation === "function") {
+            listener.setOrientation(fx, 0, fz, 0, 1, 0);
+          }
+        } catch (_) {}
+      }
+
+      if (stageDampingFilter) {
+        const cutoff = clamp(20000 - stageState.damping * 13500, 2200, 20000);
+        stageDampingFilter.frequency.setTargetAtTime(cutoff, now, 0.04);
+      }
+
+      const sources = stageState.sources || [];
+      const normScale = 1.0 / Math.max(1, Math.sqrt(sources.length || 1));
+      const maxDist = Math.max(stageState.roomW, stageState.roomD, stageState.roomH) * 2.5;
+      const rolloff = 0.8 + stageState.damping * 0.9;
+
+      for (let i = 0; i < stageSourceNodes.length; i++) {
+        const sn = stageSourceNodes[i];
+        const cfg = sources.find((s) => s.id === sn.id) || sources[i];
+        if (!cfg) continue;
+        sn.gain.gain.setTargetAtTime(clamp(cfg.gain ?? 1.0, 0, 2.0) * normScale, now, 0.03);
+        const p = sn.panner;
+        p.maxDistance = maxDist;
+        p.rolloffFactor = rolloff;
+        try {
+          if (p.positionX) {
+            p.positionX.setTargetAtTime(cfg.x || 0, now, 0.03);
+            p.positionY.setTargetAtTime(cfg.y || 0, now, 0.03);
+            p.positionZ.setTargetAtTime(cfg.z || 0, now, 0.03);
+          } else if (typeof p.setPosition === "function") {
+            p.setPosition(cfg.x || 0, cfg.y || 0, cfg.z || 0);
+          }
+        } catch (_) {}
+      }
+    }
+
+    function syncMixerParams() {
+      if (!ctx || !mixerState.enabled || !mixerBusNodes) return;
+      const now = ctx.currentTime;
+      const stemBuses = mixerState.buses.filter((b) => b.id !== "master");
+      const anySolo = stemBuses.some((b) => b.solo);
+
+      for (const cfg of mixerState.buses) {
+        const node = mixerBusNodes[cfg.id];
+        if (!node) continue;
+        const isStem = cfg.id !== "master";
+        const silent = cfg.muted || (isStem && anySolo && !cfg.solo);
+        const lin = silent ? 0 : Math.pow(10, clamp(cfg.gainDb || 0, -24, 12) / 20);
+        node.gain.gain.setTargetAtTime(lin, now, 0.02);
+        if (node.pan) {
+          node.pan.pan.setTargetAtTime(clamp(cfg.pan || 0, -1, 1), now, 0.02);
+        }
+      }
+    }
+
+    function readAnalyserMetrics(an, scratch) {
+      if (!an) return { rms: 0, peak: 0, rmsDb: -96, peakDb: -96 };
+      if (typeof an.getFloatTimeDomainData === "function") {
+        an.getFloatTimeDomainData(scratch);
+      } else {
+        const tmp = new Uint8Array(scratch.length);
+        an.getByteTimeDomainData(tmp);
+        for (let i = 0; i < tmp.length; i++) scratch[i] = (tmp[i] - 128) / 128;
+      }
+      let sumSq = 0;
+      let peak = 0;
+      for (let i = 0; i < scratch.length; i++) {
+        const v = Math.abs(scratch[i]);
+        sumSq += v * v;
+        if (v > peak) peak = v;
+      }
+      const rms = Math.sqrt(sumSq / scratch.length);
+      const rmsDb = rms > 1e-5 ? Math.max(-96, 20 * Math.log10(rms)) : -96;
+      const peakDb = peak > 1e-5 ? Math.max(-96, 20 * Math.log10(peak)) : -96;
+      return { rms, peak, rmsDb, peakDb };
+    }
+
+    function getMixerMeters() {
+      const zero = () => ({ rmsL: 0, rmsR: 0, peakL: 0, peakR: 0, rmsDbL: -96, rmsDbR: -96, peakDbL: -96, peakDbR: -96 });
+      const out = { enabled: !!mixerState.enabled, master: zero(), bass: zero(), mids: zero(), highs: zero() };
+      if (!ctx) {
+        out.buses = { master: out.master, bass: out.bass, mids: out.mids, highs: out.highs };
+        return out;
+      }
+      if (mixerState.enabled && mixerBusNodes) {
+        for (const id of ["master", "bass", "mids", "highs"]) {
+          const b = mixerBusNodes[id];
+          if (!b) continue;
+          const mL = readAnalyserMetrics(b.analyserL, meterScratchL);
+          const mR = readAnalyserMetrics(b.analyserR, meterScratchR);
+          out[id] = {
+            rmsL: mL.rms,
+            rmsR: mR.rms,
+            peakL: mL.peak,
+            peakR: mR.peak,
+            rmsDbL: mL.rmsDb,
+            rmsDbR: mR.rmsDb,
+            peakDbL: mL.peakDb,
+            peakDbR: mR.peakDb
+          };
+        }
+      } else if (analyser) {
+        const m = readAnalyserMetrics(analyser, meterScratchL);
+        out.master = {
+          rmsL: m.rms,
+          rmsR: m.rms,
+          peakL: m.peak,
+          peakR: m.peak,
+          rmsDbL: m.rmsDb,
+          rmsDbR: m.rmsDb,
+          peakDbL: m.peakDb,
+          peakDbR: m.peakDb
+        };
+      }
+      out.buses = { master: out.master, bass: out.bass, mids: out.mids, highs: out.highs };
+      return out;
+    }
+
+    function setStageState(nextStage) {
+      stageState = normalizeStageState(nextStage, stageState);
+      if (ctx) {
+        rebuildFxRouting();
+      }
+      return JSON.parse(JSON.stringify(stageState));
+    }
+
+    function setMixerState(nextMixer) {
+      mixerState = normalizeMixerState(nextMixer, mixerState);
+      if (ctx) {
+        rebuildFxRouting();
+      }
+      return JSON.parse(JSON.stringify(mixerState));
+    }
+
+    function clearTransitionTimers() {
+      for (const id of transTimers) {
+        clearTimeout(id);
+        clearInterval(id);
+      }
+      transTimers = [];
+    }
+
+    function cleanupTransitionSendNodes() {
+      safeDisconnect(transDelay);
+      safeDisconnect(transDelayFb);
+      safeDisconnect(transEchoWet);
+      safeDisconnect(transRevConv);
+      safeDisconnect(transRevWet);
+      transDelay = null;
+      transDelayFb = null;
+      transEchoWet = null;
+      transRevConv = null;
+      transRevWet = null;
+    }
+
+    function resetTransitionFx() {
+      clearTransitionTimers();
+      cleanupTransitionSendNodes();
+      if (ctx && transFilter && transDryGain) {
+        const now = ctx.currentTime;
+        transFilter.frequency.cancelScheduledValues(now);
+        transFilter.Q.cancelScheduledValues(now);
+        transFilter.type = "allpass";
+        transFilter.frequency.setValueAtTime(1000, now);
+        transFilter.Q.setValueAtTime(1, now);
+        transDryGain.gain.cancelScheduledValues(now);
+        transDryGain.gain.setTargetAtTime(1.0, now, 0.03);
+      }
+      applyPlaybackRateToDeck();
+      syncMasterVolumeGain();
+    }
+
+    function triggerTransitionFx(effect = "crossfade", durationSec = 2.0) {
+      ensureGraph();
+      const token = ++transCancelToken;
+      resetTransitionFx();
+      const dur = clamp(durationSec, 0.25, 10.0);
+      const fx = String(effect || "crossfade").toLowerCase();
+
+      if (!ctx || !transFilter || !transDryGain || !transOutGain) {
+        return Promise.resolve({ effect: fx, durationSec: dur });
+      }
+
+      const now = ctx.currentTime;
+      const ms = Math.round(dur * 1000);
+
+      return new Promise((resolve) => {
+        const finish = () => {
+          if (token !== transCancelToken) return resolve({ effect: fx, cancelled: true });
+          resetTransitionFx();
+          resolve({ effect: fx, durationSec: dur });
+        };
+
+        if (fx === "crossfade") {
+          transDryGain.gain.cancelScheduledValues(now);
+          transDryGain.gain.setValueAtTime(1.0, now);
+          transDryGain.gain.linearRampToValueAtTime(0.05, now + dur * 0.65);
+          transDryGain.gain.linearRampToValueAtTime(1.0, now + dur);
+          transTimers.push(setTimeout(finish, ms + 40));
+          return;
+        }
+
+        if (fx === "lowpass") {
+          transFilter.type = "lowpass";
+          transFilter.Q.setValueAtTime(2.2, now);
+          transFilter.frequency.setValueAtTime(18000, now);
+          transFilter.frequency.exponentialRampToValueAtTime(140, now + dur * 0.82);
+          transFilter.frequency.exponentialRampToValueAtTime(18000, now + dur);
+          transTimers.push(setTimeout(finish, ms + 50));
+          return;
+        }
+
+        if (fx === "highpass") {
+          transFilter.type = "highpass";
+          transFilter.Q.setValueAtTime(2.0, now);
+          transFilter.frequency.setValueAtTime(30, now);
+          transFilter.frequency.exponentialRampToValueAtTime(6200, now + dur * 0.82);
+          transFilter.frequency.exponentialRampToValueAtTime(30, now + dur);
+          transTimers.push(setTimeout(finish, ms + 50));
+          return;
+        }
+
+        if (fx === "echo") {
+          transDelay = ctx.createDelay(1.5);
+          transDelay.delayTime.value = 0.28;
+          transDelayFb = ctx.createGain();
+          transDelayFb.gain.value = 0.56;
+          transEchoWet = ctx.createGain();
+          transEchoWet.gain.setValueAtTime(0.001, now);
+          transEchoWet.gain.linearRampToValueAtTime(0.75, now + dur * 0.45);
+          transEchoWet.gain.linearRampToValueAtTime(0.001, now + dur);
+
+          transInGain.connect(transDelay);
+          transDelay.connect(transDelayFb);
+          transDelayFb.connect(transDelay);
+          transDelay.connect(transEchoWet);
+          transEchoWet.connect(transOutGain);
+
+          transDryGain.gain.setValueAtTime(1.0, now);
+          transDryGain.gain.linearRampToValueAtTime(0.25, now + dur * 0.55);
+          transDryGain.gain.linearRampToValueAtTime(1.0, now + dur);
+
+          transTimers.push(setTimeout(finish, ms + 80));
+          return;
+        }
+
+        if (fx === "reverb") {
+          transRevConv = ctx.createConvolver();
+          transRevConv.buffer = buildImpulseResponse(ctx, 0.92, 3.2);
+          transRevWet = ctx.createGain();
+          transRevWet.gain.setValueAtTime(0.001, now);
+          transRevWet.gain.linearRampToValueAtTime(0.85, now + dur * 0.55);
+          transRevWet.gain.linearRampToValueAtTime(0.001, now + dur);
+
+          transInGain.connect(transRevConv);
+          transRevConv.connect(transRevWet);
+          transRevWet.connect(transOutGain);
+
+          transDryGain.gain.setValueAtTime(1.0, now);
+          transDryGain.gain.linearRampToValueAtTime(0.3, now + dur * 0.6);
+          transDryGain.gain.linearRampToValueAtTime(1.0, now + dur);
+
+          transTimers.push(setTimeout(finish, ms + 80));
+          return;
+        }
+
+        if (fx === "tapestop") {
+          const startRate = clamp(speedState.rate || 1.0, 0.25, 2.5);
+          try {
+            if ("preservesPitch" in deck) deck.preservesPitch = false;
+            if ("mozPreservesPitch" in deck) deck.mozPreservesPitch = false;
+            if ("webkitPreservesPitch" in deck) deck.webkitPreservesPitch = false;
+          } catch (_) {}
+
+          const steps = Math.max(12, Math.round(dur * 30));
+          const stepMs = Math.max(16, Math.round((dur * 1000) / steps));
+          let step = 0;
+          transDryGain.gain.setValueAtTime(1.0, now);
+          transDryGain.gain.setValueAtTime(1.0, now + dur * 0.72);
+          transDryGain.gain.linearRampToValueAtTime(0.0001, now + dur);
+
+          const iv = setInterval(() => {
+            if (token !== transCancelToken) {
+              clearInterval(iv);
+              return;
+            }
+            step++;
+            const t = Math.min(1, step / steps);
+            const eased = 1 - Math.pow(t, 1.55);
+            const rate = Math.max(0.08, 0.08 + (startRate - 0.08) * eased);
+            try { deck.playbackRate = rate; } catch (_) {}
+            if (step >= steps) {
+              clearInterval(iv);
+              transTimers.push(setTimeout(finish, 90));
+            }
+          }, stepMs);
+          transTimers.push(iv);
+          return;
+        }
+
+        if (fx === "backspin") {
+          const startRate = clamp(speedState.rate || 1.0, 0.25, 2.5);
+          try {
+            if ("preservesPitch" in deck) deck.preservesPitch = false;
+            if ("mozPreservesPitch" in deck) deck.mozPreservesPitch = false;
+            if ("webkitPreservesPitch" in deck) deck.webkitPreservesPitch = false;
+          } catch (_) {}
+
+          transFilter.type = "bandpass";
+          transFilter.Q.setValueAtTime(1.4, now);
+          transFilter.frequency.setValueAtTime(1400, now);
+          transFilter.frequency.exponentialRampToValueAtTime(4200, now + dur * 0.55);
+          transFilter.frequency.exponentialRampToValueAtTime(320, now + dur);
+
+          transDryGain.gain.setValueAtTime(1.0, now);
+          transDryGain.gain.linearRampToValueAtTime(0.001, now + dur);
+
+          const steps = Math.max(10, Math.round(dur * 24));
+          const stepMs = Math.max(20, Math.round((dur * 1000) / steps));
+          let step = 0;
+          const iv = setInterval(() => {
+            if (token !== transCancelToken) {
+              clearInterval(iv);
+              return;
+            }
+            step++;
+            const t = Math.min(1, step / steps);
+            // Whip speed up then decay, stepping backward through audio buffer
+            const whipRate = t < 0.45 ? startRate + (2.4 - startRate) * (t / 0.45) : Math.max(0.2, 2.4 * (1 - (t - 0.45) / 0.55));
+            try {
+              deck.playbackRate = clamp(whipRate, 0.15, 2.5);
+              if (!deck.paused && deck.currentTime > 0.18) {
+                deck.currentTime = Math.max(0, deck.currentTime - 0.12);
+              }
+            } catch (_) {}
+            if (step >= steps) {
+              clearInterval(iv);
+              transTimers.push(setTimeout(finish, 60));
+            }
+          }, stepMs);
+          transTimers.push(iv);
+          return;
+        }
+
+        // Unknown effect fallback: quick smooth crossfade
+        transTimers.push(setTimeout(finish, ms));
+      });
     }
 
     // built on the first play, because an audio context only starts after a click
@@ -1038,6 +1706,20 @@
       getFxState() {
         return JSON.parse(JSON.stringify(fxState));
       },
+      setStageState,
+      getStageState() {
+        return JSON.parse(JSON.stringify(stageState));
+      },
+      setMixerState,
+      getMixerState() {
+        return JSON.parse(JSON.stringify(mixerState));
+      },
+      getMixerMeters,
+      triggerTransitionFx,
+      resetTransitionFx,
+      getAudioElement() {
+        return deck;
+      },
       setPlaybackRate,
       setCrossfade,
       fadeOutAndSwitch,
@@ -1092,7 +1774,10 @@
     EQ_PRESETS,
     BUILTIN_AUTOEQ_MODELS,
     flatNodes,
+    TRANSITION_EFFECTS,
     defaultFxState,
+    defaultStageState,
+    defaultMixerState,
     defaultAudioLabState,
     biquadResponseDb,
     combinedEqResponseDb,

@@ -179,6 +179,8 @@ pub struct AppSettings {
     pub audio_quality: String,
     #[serde(default = "default_extra_prefs")]
     pub prefs: serde_json::Value,
+    #[serde(default)]
+    pub ytm_cookie: String,
 }
 
 impl Default for AppSettings {
@@ -208,6 +210,7 @@ impl Default for AppSettings {
             hero_auto_turn: true,
             audio_quality: default_audio_quality(),
             prefs: default_extra_prefs(),
+            ytm_cookie: String::new(),
         }
     }
 }
@@ -284,6 +287,8 @@ struct StoreData {
     song_edits: HashMap<String, serde_json::Value>,
     #[serde(default)]
     lyrics_offsets: HashMap<String, i64>,
+    #[serde(default)]
+    playlist_transitions: HashMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -892,6 +897,59 @@ impl Library {
         if let Some(json) = json {
             self.write_atomic(json).await;
         }
+    }
+
+    pub async fn get_playlist_transitions(&self) -> HashMap<String, serde_json::Value> {
+        self.data.read().await.playlist_transitions.clone()
+    }
+
+    pub async fn set_playlist_transition(&self, key: String, value: serde_json::Value) {
+        let json = {
+            let mut store = self.data.write().await;
+            if value.is_null() {
+                store.playlist_transitions.remove(&key);
+            } else {
+                store.playlist_transitions.insert(key, value);
+            }
+            serde_json::to_string_pretty(&*store).ok()
+        };
+        if let Some(json) = json {
+            self.write_atomic(json).await;
+        }
+    }
+
+    pub async fn set_ytm_cookie(&self, cookie: String) {
+        let json = {
+            let mut store = self.data.write().await;
+            store.settings.ytm_cookie = cookie;
+            serde_json::to_string_pretty(&*store).ok()
+        };
+        if let Some(json) = json {
+            self.write_atomic(json).await;
+        }
+    }
+
+    pub async fn merge_ytm_liked(&self, songs: &[SongItem]) -> usize {
+        if songs.is_empty() {
+            return 0;
+        }
+        let (added, json) = {
+            let mut store = self.data.write().await;
+            let now = Self::now_ms();
+            let mut count = 0usize;
+            for (idx, song) in songs.iter().enumerate() {
+                let entry = Self::upsert_song(&mut store, song);
+                if entry.liked_at.is_none() {
+                    entry.liked_at = Some(now - idx as i64);
+                    count += 1;
+                }
+            }
+            (count, serde_json::to_string_pretty(&*store).ok())
+        };
+        if let Some(json) = json {
+            self.write_atomic(json).await;
+        }
+        added
     }
 
     pub fn store_size_bytes(&self) -> u64 {

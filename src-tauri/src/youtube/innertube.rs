@@ -19,6 +19,7 @@ pub struct InnerTube {
     stream_cache: RwLock<HashMap<String, StreamInfo>>,
     latest_stream_key: RwLock<HashMap<String, String>>,
     proxy_port: RwLock<u16>,
+    cookie: RwLock<String>,
 }
 
 impl InnerTube {
@@ -40,6 +41,7 @@ impl InnerTube {
             stream_cache: RwLock::new(HashMap::new()),
             latest_stream_key: RwLock::new(HashMap::new()),
             proxy_port: RwLock::new(0),
+            cookie: RwLock::new(String::new()),
         })
     }
 
@@ -49,6 +51,38 @@ impl InnerTube {
 
     pub async fn get_proxy_port(&self) -> u16 {
         *self.proxy_port.read().await
+    }
+
+    pub async fn set_cookie(&self, cookie: String) {
+        *self.cookie.write().await = cookie.trim().to_string();
+    }
+
+    pub fn sapisidhash_header(cookie: &str, origin: &str) -> Option<String> {
+        let mut sapisid: Option<&str> = None;
+        let mut secure_3p: Option<&str> = None;
+        let mut secure_1p: Option<&str> = None;
+        for part in cookie.split(';') {
+            if let Some((k, v)) = part.split_once('=') {
+                let key = k.trim();
+                let val = v.trim();
+                if val.is_empty() {
+                    continue;
+                }
+                match key {
+                    "SAPISID" => sapisid = Some(val),
+                    "__Secure-3PAPISID" => secure_3p = Some(val),
+                    "__Secure-1PAPISID" => secure_1p = Some(val),
+                    _ => {}
+                }
+            }
+        }
+        let token = sapisid.or(secure_3p).or(secure_1p)?;
+        let ts = Self::now_unix();
+        let payload = format!("{} {} {}", ts, token, origin);
+        #[allow(deprecated)]
+        let digest = ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, payload.as_bytes());
+        let hex: String = digest.as_ref().iter().map(|b| format!("{:02x}", b)).collect();
+        Some(format!("SAPISIDHASH {}_{}", ts, hex))
     }
 
     pub async fn ensure_visitor_data(&self) -> Option<String> {
@@ -125,6 +159,19 @@ impl InnerTube {
 
         if let Some(ref v) = visitor {
             req = req.header("X-Goog-Visitor-Id", v);
+        }
+
+        if client.name == "WEB_REMIX" {
+            let cookie = self.cookie.read().await.clone();
+            if !cookie.is_empty() {
+                req = req
+                    .header("Cookie", &cookie)
+                    .header("X-Origin", "https://music.youtube.com")
+                    .header("X-Goog-AuthUser", "0");
+                if let Some(auth) = Self::sapisidhash_header(&cookie, "https://music.youtube.com") {
+                    req = req.header("Authorization", auth);
+                }
+            }
         }
 
         let resp = req
@@ -1605,5 +1652,258 @@ impl InnerTube {
             params: endpoint.get("params").string(),
             index: None,
         })
+    }
+
+    pub async fn account_info(&self) -> Result<Value, String> {
+        let cookie = self.cookie.read().await.clone();
+        if cookie.is_empty() {
+            return Ok(json!({ "signedIn": false }));
+        }
+        let response = self
+            .post(
+                "account/account_menu",
+                &YouTubeClient::WEB_REMIX,
+                json!({
+                    "deviceTheme": "DEVICE_THEME_SUPPORTED",
+                    "userInterfaceTheme": "USER_INTERFACE_THEME_DARK"
+                }),
+                &[],
+            )
+            .await?;
+
+        let header = response
+            .get("actions")
+            .at(0)
+            .get("openPopupAction")
+            .get("popup")
+            .get("multiPageMenuRenderer")
+            .get("header")
+            .get("activeAccountHeaderRenderer");
+
+        let name = header.get("accountName").text();
+        let handle = header.get("channelHandle").text();
+        let email = header.get("email").text();
+        let avatar = header.get("accountPhoto").thumbnail_url();
+        let signed_in = name.is_some() || email.is_some();
+
+        Ok(json!({
+            "signedIn": signed_in,
+            "name": name,
+            "handle": handle,
+            "email": email,
+            "avatar": avatar,
+        }))
+    }
+
+    pub async fn sync_liked_and_playlists(&self) -> Result<(Vec<SongItem>, Vec<(String, String)>), String> {
+        let cookie = self.cookie.read().await.clone();
+        if cookie.is_empty() {
+            return Err("Sign in with your YouTube Music cookie first.".to_string());
+        }
+
+        let mut liked_songs = Vec::new();
+        let liked_resp = self
+            .post(
+                "browse",
+                &YouTubeClient::WEB_REMIX,
+                json!({ "browseId": "FEmusic_liked_videos" }),
+                &[],
+            )
+            .await?;
+
+        let single_sections = liked_resp
+            .get("contents")
+            .get("singleColumnBrowseResultsRenderer")
+            .get("tabs")
+            .at(0)
+            .get("tabRenderer")
+            .get("content")
+            .get("sectionListRenderer")
+            .get("contents");
+        let two_col_sections = liked_resp
+            .get("contents")
+            .get("twoColumnBrowseResultsRenderer")
+            .get("secondaryContents")
+            .get("sectionListRenderer")
+            .get("contents");
+
+        let mut seen_song_ids = HashSet::new();
+        for container in [single_sections, two_col_sections] {
+            for sec in container.array() {
+                for key in ["musicShelfRenderer", "musicPlaylistShelfRenderer"] {
+                    let shelf = sec.get(key);
+                    if shelf.exists() {
+                        for r in shelf.get("contents").children("musicResponsiveListItemRenderer") {
+                            if let Some(song) = renderers::list_item(&r, None).and_then(|i| i.song().cloned()) {
+                                if seen_song_ids.insert(song.id.clone()) {
+                                    liked_songs.push(song);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut playlists = Vec::new();
+        let pl_resp = self
+            .post(
+                "browse",
+                &YouTubeClient::WEB_REMIX,
+                json!({ "browseId": "FEmusic_liked_playlists" }),
+                &[],
+            )
+            .await?;
+        let pl_sections = pl_resp
+            .get("contents")
+            .get("singleColumnBrowseResultsRenderer")
+            .get("tabs")
+            .at(0)
+            .get("tabRenderer")
+            .get("content")
+            .get("sectionListRenderer")
+            .get("contents");
+
+        let mut seen_pl_ids = HashSet::new();
+        for sec in pl_sections.array() {
+            let grid_items = sec.get("gridRenderer").get("items");
+            for item in grid_items.array() {
+                let two_row = item.get("musicTwoRowItemRenderer");
+                if two_row.exists() {
+                    if let Some(YTItem::Playlist(p)) = renderers::two_row_item(&two_row) {
+                        if seen_pl_ids.insert(p.id.clone()) {
+                            playlists.push((p.id, p.title));
+                        }
+                    }
+                }
+            }
+            let shelf = sec.get("musicShelfRenderer");
+            if shelf.exists() {
+                for r in shelf.get("contents").children("musicResponsiveListItemRenderer") {
+                    if let Some(YTItem::Playlist(p)) = renderers::list_item(&r, None) {
+                        if seen_pl_ids.insert(p.id.clone()) {
+                            playlists.push((p.id, p.title));
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok((liked_songs, playlists))
+    }
+
+    pub async fn like_remote(&self, video_id: &str, liked: bool) -> Result<(), String> {
+        let cookie = self.cookie.read().await.clone();
+        if cookie.is_empty() {
+            return Err("Sign in with your YouTube Music cookie first.".to_string());
+        }
+        let endpoint = if liked { "like/like" } else { "like/removelike" };
+        self.post(
+            endpoint,
+            &YouTubeClient::WEB_REMIX,
+            json!({ "target": { "videoId": video_id } }),
+            &[],
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn video_stream(&self, video_id: &str) -> Result<Value, String> {
+        self.ensure_visitor_data().await;
+        let clients = [YouTubeClient::VISION_OS, YouTubeClient::IPAD_OS];
+        let mut last_err = String::from("No playable video stream found.");
+
+        for client in &clients {
+            let response = match self.player(client, video_id).await {
+                Ok(r) => r,
+                Err(e) => {
+                    last_err = e;
+                    continue;
+                }
+            };
+            let streaming = response.get("streamingData");
+            let headers = client.stream_headers();
+
+            // 1. Prefer progressive MP4 (combined video + audio)
+            let mut progressive: Vec<Json> = streaming
+                .get("formats")
+                .array()
+                .into_iter()
+                .filter(|f| {
+                    let mime = f.get("mimeType").string().unwrap_or_default();
+                    mime.starts_with("video/mp4") && f.get("url").string().is_some()
+                })
+                .collect();
+            progressive.sort_by_key(|f| {
+                (
+                    f.get("height").int().unwrap_or(0),
+                    f.get("bitrate").int().unwrap_or(0),
+                )
+            });
+            if let Some(best) = progressive.last() {
+                if let Some(url) = best.get("url").string() {
+                    return Ok(json!({
+                        "videoId": video_id,
+                        "progressive": true,
+                        "videoUrl": url,
+                        "audioUrl": Value::Null,
+                        "mimeType": best.get("mimeType").string().unwrap_or_else(|| "video/mp4".to_string()),
+                        "qualityLabel": best.get("qualityLabel").string(),
+                        "width": best.get("width").int(),
+                        "height": best.get("height").int(),
+                        "headers": headers,
+                    }));
+                }
+            }
+
+            // 2. Fallback to best adaptive video/mp4 (preferring avc1 up to 1080p) + best audio/mp4
+            let adaptive = streaming.get("adaptiveFormats").array();
+            let mut videos: Vec<Json> = adaptive
+                .iter()
+                .filter(|f| {
+                    let mime = f.get("mimeType").string().unwrap_or_default();
+                    let h = f.get("height").int().unwrap_or(0);
+                    mime.starts_with("video/mp4") && h <= 1080 && f.get("url").string().is_some()
+                })
+                .cloned()
+                .collect();
+            videos.sort_by_key(|f| {
+                let mime = f.get("mimeType").string().unwrap_or_default();
+                let is_avc = if mime.contains("avc1") { 1 } else { 0 };
+                (
+                    is_avc,
+                    f.get("height").int().unwrap_or(0),
+                    f.get("bitrate").int().unwrap_or(0),
+                )
+            });
+            let mut audios: Vec<Json> = adaptive
+                .iter()
+                .filter(|f| {
+                    let mime = f.get("mimeType").string().unwrap_or_default();
+                    mime.starts_with("audio/mp4") && f.get("url").string().is_some()
+                })
+                .cloned()
+                .collect();
+            audios.sort_by_key(|f| f.get("bitrate").int().unwrap_or(0));
+
+            if let Some(best_v) = videos.last() {
+                if let Some(v_url) = best_v.get("url").string() {
+                    let a_url = audios.last().and_then(|a| a.get("url").string());
+                    return Ok(json!({
+                        "videoId": video_id,
+                        "progressive": false,
+                        "videoUrl": v_url,
+                        "audioUrl": a_url,
+                        "mimeType": best_v.get("mimeType").string().unwrap_or_else(|| "video/mp4".to_string()),
+                        "qualityLabel": best_v.get("qualityLabel").string(),
+                        "width": best_v.get("width").int(),
+                        "height": best_v.get("height").int(),
+                        "headers": headers,
+                    }));
+                }
+            }
+        }
+
+        Err(last_err)
     }
 }

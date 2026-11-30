@@ -66,7 +66,10 @@
         coverRoundingPx: 14,
         blurEnabled: true,
         elementBlur: true,
-        animationEnabled: true
+        animationEnabled: true,
+        language: "en",
+        customFontName: "",
+        customFontData: ""
       },
       integrations: {
         scrobble: {
@@ -86,6 +89,11 @@
           url: "",
           username: "",
           password: "",
+          filename: "mochy-backup.json"
+        },
+        cloudBackup: {
+          provider: "dropbox",
+          token: "",
           filename: "mochy-backup.json"
         }
       },
@@ -140,6 +148,7 @@
     { cat: "audio_lab", sub: "quality", title: "Audio Quality", kw: "bitrate opus aac streaming tier" },
     { cat: "audio_lab", sub: "fx", title: "Audio FX & Spatial", kw: "reverb 8d spatial compressor loudness speed pitch crossfade fade" },
     { cat: "audio_lab", sub: "sources", title: "Audio Sources", kw: "monochrome flac hires jiosaavn 320k youtube priority custom server" },
+    { cat: "audio_lab", title: "3D Spatial Stage (HRTF) & 4-Bus Mixer", kw: "hrtf 3d stage spatial mixer bus dsp script" },
     { cat: "playback", title: "Pause music when muted", kw: "volume zero auto pause" },
     { cat: "playback", title: "Save Player's last state", kw: "persistent queue session restore" },
     { cat: "playback", title: "Keep shuffle on", kw: "persistent shuffle across queues" },
@@ -147,15 +156,18 @@
     { cat: "playback", title: "Even out songs", kw: "normalize normalise loudness volume level replaygain" },
     { cat: "playback", title: "Don't skip on failure & Timeout", kw: "stream failure retry timeout 5 20s" },
     { cat: "now_playing", title: "Lyrics text size, blur & glow", kw: "blur glow bloom size" },
-    { cat: "now_playing", title: "Player style & Canvas covers", kw: "flagship turntable vinyl poster timeline bedside canvas animated tidal apple" },
+    { cat: "now_playing", title: "Player style, Player Studio & Canvas covers", kw: "flagship turntable vinyl poster timeline bedside ipod classic lyrics only studio canvas animated tidal apple" },
     { cat: "now_playing", title: "Lyrics translation & romanization", kw: "translate google deepl mistral openrouter romanize" },
     { cat: "behaviour", title: "Data saver", kw: "bandwidth lower quality" },
     { cat: "behaviour", title: "Hide explicit songs on Home", kw: "explicit clean filter" },
     { cat: "customisation", title: "Cover rounding", kw: "corner radius px square round 0 32" },
     { cat: "customisation", title: "Auto-advance Home hero", kw: "hero slides carousel" },
     { cat: "customisation", title: "Blur & animations", kw: "glass frosted motion transition ambient backdrop" },
+    { cat: "customisation", title: "UI Language & Custom Font", kw: "language locale i18n font ttf otf typography" },
     { cat: "storage", title: "Storage breakdown & clear cache", kw: "cache clear usage" },
     { cat: "storage", title: "Export / Import user data", kw: "backup restore json transfer" },
+    { cat: "storage", title: "Offline Downloads Manager", kw: "offline download export delete local tracks" },
+    { cat: "storage", title: "Dropbox / OneDrive Cloud Backup", kw: "dropbox onedrive cloud backup restore sync" },
     { cat: "devices", title: "Device integration & pairing", kw: "phone tablet computer pair code link wifi sync remote control mirror" },
     { cat: "devices", title: "This computer's name", kw: "device name rename" },
     { cat: "devices", title: "Let your devices play songs from here", kw: "share local files stream flac" },
@@ -164,7 +176,9 @@
     { cat: "integrations", title: "Scrobbling & Discord Rich Presence", kw: "lastfm librefm listenbrainz scrobble discord rpc" },
     { cat: "integrations", title: "WebDAV Cloud Backup & CSV", kw: "webdav cloud backup restore csv export import" },
     { cat: "integrations", title: "Multi-Profile Switcher", kw: "profile accent theme switch" },
-    { cat: "integrations", title: "Diagnostics & reset", kw: "stream source toast diagnostics reset defaults" }
+    { cat: "integrations", title: "YouTube Music Account Sign-In & Sync", kw: "youtube music ytm cookie sign in sync library likes" },
+    { cat: "integrations", title: "Modules & Skins Manager", kw: "modules skins plugin json manifest theme" },
+    { cat: "integrations", title: "Diagnostics, updates & reset", kw: "stream source toast diagnostics update version reset defaults" }
   ];
 
   const UI_ICONS = {
@@ -256,7 +270,15 @@
     storageStats: null,
     diagnosticsInfo: "",
     scrobbleStatus: "",
-    webdavStatus: ""
+    webdavStatus: "",
+    downloadsList: null,
+    downloadsStatus: "",
+    cloudBackupStatus: "",
+    ytmStatus: "",
+    ytmAccount: null,
+    modulesList: null,
+    modulesStatus: "",
+    updateStatus: ""
   };
 
   function esc(str) {
@@ -493,6 +515,20 @@
             <span class="alab-dot ${(lab.sources?.enabled?.monochrome || lab.sources?.enabled?.jiosaavn) ? "on" : ""}"></span>
           </div>
           <div class="alab-card-sub">${esc((lab.sources?.order || ["monochrome", "jiosaavn", "youtube"]).filter((s) => lab.sources?.enabled?.[s] !== false).map((s) => ({ monochrome: "Monochrome FLAC", jiosaavn: "JioSaavn 320k", youtube: "YouTube" }[s] || s)).join(" → ") || "YouTube")}</div>
+        </button>
+
+        <button class="alab-card big" id="alab-stage-btn">
+          <div class="alab-card-top">
+            <span class="alab-card-title">3D Spatial Stage (HRTF)</span>
+          </div>
+          <div class="alab-card-sub">Position audio in 3D space with HRTF panning</div>
+        </button>
+
+        <button class="alab-card big" id="alab-mixer-btn">
+          <div class="alab-card-top">
+            <span class="alab-card-title">4-Bus Mixer &amp; DSP Script</span>
+          </div>
+          <div class="alab-card-sub">Multi-bus routing, meters &amp; custom DSP nodes</div>
         </button>
       </div>`;
   }
@@ -864,11 +900,20 @@
             ["turntable", "Turntable (Vinyl)"],
             ["poster", "Poster"],
             ["timeline", "Timeline"],
-            ["bedside", "Bedside Clock"]
+            ["bedside", "Bedside Clock"],
+            ["ipod", "iPod Classic"],
+            ["lyrics", "Lyrics Only"]
           ],
           np.playerStyle || "flagship",
           hideDesc
         )}
+        <div class="ms-row">
+          <div class="ms-row-text">
+            <div class="ms-row-title">Player Studio</div>
+            ${!hideDesc ? `<div class="ms-row-desc">Fine-tune full-screen player layout, colors &amp; visualizers</div>` : ""}
+          </div>
+          <button class="ms-action-btn" id="np-player-studio-btn">Open Player Studio</button>
+        </div>
         ${toggleRowHtml("np-canvas-en", "Canvas animated covers", "Play muted looping artwork videos behind the full player cover", np.canvasEnabled !== false, hideDesc)}
         ${
           np.canvasEnabled !== false
@@ -980,6 +1025,49 @@
         ${toggleRowHtml("cu-hero-auto", "Auto-advance Home hero", "Smoothly cycle hero slides every few seconds", settings.heroAutoTurn !== false, hideDesc)}
       </div>
 
+      <div class="ms-section-title">Language &amp; Typography</div>
+      <div class="ms-card-group">
+        ${(() => {
+          const i18nLangs = window.MochyI18n?.LANGS || window.MochyI18n?.LANGUAGES;
+          const langOpts = Array.isArray(i18nLangs) && i18nLangs.length
+            ? i18nLangs.map((l) => (Array.isArray(l) ? l : [l.code || l.id, l.label || l.name || l.code]))
+            : i18nLangs && typeof i18nLangs === "object"
+            ? Object.entries(i18nLangs).map(([k, v]) => [k, typeof v === "string" ? v : v?.label || v?.name || k])
+            : [
+                ["en", "English"],
+                ["es", "Español"],
+                ["fr", "Français"],
+                ["de", "Deutsch"],
+                ["ja", "日本語"],
+                ["ko", "한국어"],
+                ["zh", "中文"],
+                ["hi", "हिन्दी"],
+                ["pt", "Português"],
+                ["it", "Italiano"],
+                ["ru", "Русский"]
+              ];
+          return selectRowHtml(
+            "cu-ui-lang",
+            "UI Language",
+            "Interface display language",
+            langOpts,
+            c.language || window.MochyI18n?.getLang?.() || "en",
+            hideDesc
+          );
+        })()}
+        <div class="ms-row">
+          <div class="ms-row-text">
+            <div class="ms-row-title">Custom Font (.ttf / .otf)</div>
+            ${!hideDesc ? `<div class="ms-row-desc">${c.customFontName ? `Active: ${esc(c.customFontName)}` : "Upload a custom font file for the app UI"}</div>` : ""}
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="file" id="cu-custom-font-input" accept=".ttf,.otf,.woff,.woff2" style="display:none;" />
+            <button class="ms-action-btn" id="cu-custom-font-btn">${c.customFontName ? "Change Font" : "Upload Font"}</button>
+            ${c.customFontName ? `<button class="ms-mini-btn danger" id="cu-custom-font-clear">Reset</button>` : ""}
+          </div>
+        </div>
+      </div>
+
       <div class="ms-section-title">Glass & motion</div>
       <div class="ms-card-group">
         ${toggleRowHtml("cu-anim-bg", "Animated ambient backdrop", "Moving colour behind the full player", settings.animatedBackgrounds !== false, hideDesc)}
@@ -1010,6 +1098,69 @@
         <div class="ms-btn-row">
           <button class="ms-action-btn" id="st-clear-cache-btn">Clear stream, lyrics & cover cache</button>
         </div>
+      </div>
+
+      <div class="ms-section-title">Offline Downloads Manager</div>
+      <div class="ms-card-group">
+        <div class="ms-btn-row" style="margin-bottom:8px;">
+          <button class="ms-mini-btn" id="st-dl-refresh-btn">Refresh Downloads</button>
+          <span class="ms-row-desc" style="margin-left:auto;">${Array.isArray(modalState.downloadsList) ? `${modalState.downloadsList.length} track${modalState.downloadsList.length === 1 ? "" : "s"}` : "Loading…"}</span>
+        </div>
+        ${
+          Array.isArray(modalState.downloadsList) && modalState.downloadsList.length
+            ? modalState.downloadsList
+                .map((d) => {
+                  const id = d.id || d.songId || d.videoId || "";
+                  const title = d.title || d.song?.title || id || "Downloaded Track";
+                  const artist = d.artist || (Array.isArray(d.artists) ? d.artists.map((a) => a.name || a).join(", ") : "") || "";
+                  const sz = d.sizeBytes || d.size ? formatBytes(d.sizeBytes || d.size) : "";
+                  return `
+                    <div class="ms-row">
+                      <div class="ms-row-text">
+                        <div class="ms-row-title" style="font-size:12.5px;">${esc(title)}</div>
+                        <div class="ms-row-desc">${esc([artist, d.format || d.codec, sz].filter(Boolean).join(" · "))}</div>
+                      </div>
+                      <div style="display:flex;gap:6px;flex-shrink:0;">
+                        <button class="ms-mini-btn" data-dl-export="${esc(id)}">Export</button>
+                        <button class="ms-mini-btn danger" data-dl-del="${esc(id)}">Delete</button>
+                      </div>
+                    </div>`;
+                })
+                .join("")
+            : `<div class="ms-row-desc">${modalState.downloadsList === null ? "Loading offline downloads…" : "No offline downloads yet. Right-click any song and pick Download Offline."}</div>`
+        }
+        ${modalState.downloadsStatus ? `<div class="ms-row-desc" style="padding:4px 2px;">${esc(modalState.downloadsStatus)}</div>` : ""}
+      </div>
+
+      <div class="ms-section-title">Dropbox / OneDrive Cloud Backup</div>
+      <div class="ms-card-group">
+        ${(() => {
+          const cb = prefs.integrations?.cloudBackup || { provider: "dropbox", token: "", filename: "mochy-backup.json" };
+          return `
+            ${selectRowHtml(
+              "st-cloud-provider",
+              "Cloud provider",
+              "Back up library & settings to Dropbox or OneDrive",
+              [
+                ["dropbox", "Dropbox"],
+                ["onedrive", "OneDrive"]
+              ],
+              cb.provider || "dropbox",
+              hideDesc
+            )}
+            <div class="ms-row ms-row-col">
+              <div class="ms-row-head"><div class="ms-row-text"><div class="ms-row-title">Access Token &amp; Backup Filename</div></div></div>
+              <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;width:100%;">
+                <input class="ms-input" id="st-cloud-token" type="password" value="${esc(cb.token || "")}" placeholder="OAuth Access Token" />
+                <input class="ms-input" id="st-cloud-file" type="text" value="${esc(cb.filename || "mochy-backup.json")}" placeholder="mochy-backup.json" />
+              </div>
+              <div class="ms-btn-row" style="margin-top:8px;">
+                <button class="ms-action-btn" id="st-cloud-upload-btn">Upload Cloud Backup</button>
+                <button class="ms-action-btn" id="st-cloud-download-btn">Restore Cloud Backup</button>
+              </div>
+            </div>
+            ${modalState.cloudBackupStatus ? `<div class="ms-row-desc" style="padding:4px 2px;">${esc(modalState.cloudBackupStatus)}</div>` : ""}`;
+        })()}
       </div>
 
       <div class="ms-section-title">Transfer & Backup</div>
@@ -1188,11 +1339,69 @@
               </div>
             </div>
             ${modalState.webdavStatus ? `<div class="ms-row-desc" style="padding:4px 2px;">${esc(modalState.webdavStatus)}</div>` : ""}
-            <div class="ms-btn-row" style="margin-top:6px;">
+            <div class="ms-row ms-row-stack">
+            <div class="ms-row-text">
+              <div class="ms-row-title">Import Playlist from Link</div>
+              <div class="ms-row-sub">Paste a public Spotify, Apple Music, Deezer, SoundCloud, or YouTube Music playlist/album URL</div>
+            </div>
+            <div style="display:flex;gap:8px;width:100%;margin-top:8px;">
+              <input id="int-link-import-url" class="ms-input" type="text" placeholder="https://open.spotify.com/playlist/..." style="flex:1;" />
+              <button id="int-link-import-btn" class="ms-btn">Import</button>
+            </div>
+            <div id="int-link-import-status" class="ms-row-sub" style="margin-top:6px;">${esc(modalState.linkImportStatus || "")}</div>
+          </div>
+          <div class="ms-btn-row" style="margin-top:6px;">
               <button class="ms-action-btn" id="int-csv-export-btn">Export Library (.csv)</button>
               <button class="ms-action-btn" id="int-csv-import-btn">Import Library (.csv)</button>
             </div>`;
         })()}
+      </div>
+
+      <div class="ms-section-title">YouTube Music Account Sign-In</div>
+      <div class="ms-card-group">
+        <div class="ms-row ms-row-col">
+          <div class="ms-row-head">
+            <div class="ms-row-text">
+              <div class="ms-row-title">YouTube Music Cookie ${settings.ytmCookie ? "(Configured)" : ""}</div>
+              ${!hideDesc ? `<div class="ms-row-desc">Paste your YouTube Music browser Cookie header to sync likes &amp; library</div>` : ""}
+            </div>
+          </div>
+          <input class="ms-input" id="int-ytm-cookie" type="password" value="${esc(settings.ytmCookie || "")}" placeholder="SAPISID=...; __Secure-3PAPISID=..." />
+          <div class="ms-btn-row" style="margin-top:8px;">
+            <button class="ms-action-btn" id="int-ytm-save-btn">Save Cookie</button>
+            <button class="ms-action-btn" id="int-ytm-verify-btn">Verify Account</button>
+            <button class="ms-action-btn" id="int-ytm-sync-btn">Sync YTM Library</button>
+          </div>
+        </div>
+        ${modalState.ytmAccount ? `<div class="ms-row-desc" style="padding:4px 2px;">Signed in as <strong>${esc(modalState.ytmAccount.name || modalState.ytmAccount.channelName || modalState.ytmAccount.email || "YouTube Music Account")}</strong></div>` : ""}
+        ${modalState.ytmStatus ? `<div class="ms-row-desc" style="padding:4px 2px;">${esc(modalState.ytmStatus)}</div>` : ""}
+      </div>
+
+      <div class="ms-section-title">Modules &amp; Skins Manager</div>
+      <div class="ms-card-group">
+        <div class="ms-btn-row" style="margin-bottom:8px;">
+          <input type="file" id="int-mod-file-input" accept=".json" style="display:none;" />
+          <button class="ms-action-btn" id="int-mod-install-btn">+ Install JSON Manifest</button>
+          <button class="ms-mini-btn" id="int-mod-refresh-btn">Refresh</button>
+        </div>
+        ${
+          Array.isArray(modalState.modulesList) && modalState.modulesList.length
+            ? modalState.modulesList
+                .map((m) => `
+                  <div class="ms-row">
+                    <div class="ms-row-text">
+                      <div class="ms-row-title" style="font-size:12.5px;">${esc(m.name || m.id)} ${m.version ? `<span style="opacity:0.55;font-size:11px;">v${esc(m.version)}</span>` : ""}</div>
+                      <div class="ms-row-desc">${esc(m.description || m.type || "Module / Skin")}</div>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
+                      <button class="toggle-switch ${m.enabled !== false ? "on" : ""}" data-mod-toggle="${esc(m.id)}" style="transform:scale(0.82);"></button>
+                      <button class="ms-mini-btn danger" data-mod-rm="${esc(m.id)}">Remove</button>
+                    </div>
+                  </div>`)
+                .join("")
+            : `<div class="ms-row-desc">${modalState.modulesList === null ? "Loading modules &amp; skins…" : "No modules or skins installed yet."}</div>`
+        }
+        ${modalState.modulesStatus ? `<div class="ms-row-desc" style="padding:4px 2px;">${esc(modalState.modulesStatus)}</div>` : ""}
       </div>
 
       <div class="ms-section-title">Diagnostics</div>
@@ -1207,7 +1416,14 @@
 
       <div class="ms-section-title">About Mochy</div>
       <div class="ms-card-group">
-        <div class="ms-row-desc">Mochy for desktop, still in alpha. Built with Tauri and Rust.</div>
+        <div class="ms-row">
+          <div class="ms-row-text">
+            <div class="ms-row-title">Mochy Desktop</div>
+            <div class="ms-row-desc">Built with Tauri and Rust. Check GitHub releases for new versions.</div>
+          </div>
+          <button class="ms-action-btn" id="ex-check-update-btn">Check for Updates</button>
+        </div>
+        ${modalState.updateStatus ? `<div class="ms-row-desc" style="padding:4px 2px;">${esc(modalState.updateStatus)}</div>` : ""}
       </div>`;
   }
 
@@ -1253,12 +1469,28 @@
     bindListBody(layer, ctx);
     document.getElementById("sp-close").onclick = closeSettings;
 
+    const pCtx = () => (typeof ctx.getParityCtx === "function" ? ctx.getParityCtx() : ctx);
+
     layer.querySelectorAll("[data-alab-sub]").forEach((btn) => {
       btn.onclick = () => {
         modalState.audioLabSub = btn.dataset.alabSub;
         rerender();
       };
     });
+    const alabStageBtn = document.getElementById("alab-stage-btn");
+    if (alabStageBtn) {
+      alabStageBtn.onclick = () => {
+        if (window.MochyParity2?.openStageModal) window.MochyParity2.openStageModal(pCtx());
+        else ctx.showError?.("3D Spatial Stage module not loaded");
+      };
+    }
+    const alabMixerBtn = document.getElementById("alab-mixer-btn");
+    if (alabMixerBtn) {
+      alabMixerBtn.onclick = () => {
+        if (window.MochyParity2?.openMixerModal) window.MochyParity2.openMixerModal(pCtx());
+        else ctx.showError?.("4-Bus Mixer module not loaded");
+      };
+    }
     layer.querySelectorAll("[data-ms-back]").forEach((btn) => {
       btn.onclick = () => {
         modalState.audioLabSub = null;
@@ -1742,6 +1974,13 @@
       const active = profs?.list?.find((p) => p.id === profs.activeId);
       if (active) active.playerStyle = v;
     });
+    const npStudioBtn = document.getElementById("np-player-studio-btn");
+    if (npStudioBtn) {
+      npStudioBtn.onclick = () => {
+        if (window.MochyParity2?.openPlayerStudioModal) window.MochyParity2.openPlayerStudioModal(pCtx());
+        else ctx.showError?.("Player Studio module not loaded");
+      };
+    }
     bindToggle("np-canvas-en", () => np.canvasEnabled !== false, (v) => (np.canvasEnabled = v));
     bindSelect("np-canvas-src", (v) => (np.canvasSource = v));
     bindSlider("np-lyr-size", (v) => `${Math.round(v * 100)}%`, (v) => (settings.lyricsSize = v));
@@ -1766,6 +2005,38 @@
 
     // Customisation category
     const cu = prefs.customisation;
+    bindSelect("cu-ui-lang", (v) => {
+      cu.language = v;
+      window.MochyI18n?.setLang?.(v);
+    });
+    const fontBtn = document.getElementById("cu-custom-font-btn");
+    const fontInput = document.getElementById("cu-custom-font-input");
+    if (fontBtn && fontInput) {
+      fontBtn.onclick = () => fontInput.click();
+      fontInput.onchange = () => {
+        const file = fontInput.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          cu.customFontName = file.name.replace(/\.[^.]+$/, "");
+          cu.customFontData = String(reader.result || "");
+          window.MochyParity2?.applyCustomFonts?.(prefs);
+          ctx.applyAllEffects();
+          await saveAndRerender();
+        };
+        reader.readAsDataURL(file);
+      };
+    }
+    const fontClear = document.getElementById("cu-custom-font-clear");
+    if (fontClear) {
+      fontClear.onclick = async () => {
+        cu.customFontName = "";
+        cu.customFontData = "";
+        window.MochyParity2?.applyCustomFonts?.(prefs);
+        ctx.applyAllEffects();
+        await saveAndRerender();
+      };
+    }
     bindSlider("cu-rounding", (v) => `${Math.round(v)} px`, (v) => (cu.coverRoundingPx = Math.round(v)));
     bindToggle("cu-hero-auto", () => settings.heroAutoTurn !== false, (v) => {
       settings.heroAutoTurn = v;
@@ -1777,6 +2048,102 @@
     bindToggle("cu-anim", () => cu.animationEnabled !== false, (v) => (cu.animationEnabled = v));
 
     // Storage category
+    const dlRefreshBtn = document.getElementById("st-dl-refresh-btn");
+    if (dlRefreshBtn) dlRefreshBtn.onclick = () => loadDownloadsList(ctx);
+    layer.querySelectorAll("[data-dl-export]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.dataset.dlExport;
+        try {
+          const out = await ctx.invoke("download_export_file", { id, songId: id });
+          modalState.downloadsStatus = out ? `Exported to ${out}` : "Download exported.";
+        } catch (e) {
+          modalState.downloadsStatus = `Export failed: ${e}`;
+        }
+        rerender();
+      };
+    });
+    layer.querySelectorAll("[data-dl-del]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.dataset.dlDel;
+        try {
+          await ctx.invoke("download_delete", { id, songId: id });
+          modalState.downloadsStatus = "Offline download removed.";
+          await loadDownloadsList(ctx);
+          await loadStorageStats(ctx);
+        } catch (e) {
+          modalState.downloadsStatus = `Delete failed: ${e}`;
+          rerender();
+        }
+      };
+    });
+
+    prefs.integrations = prefs.integrations || defaultPrefs().integrations;
+    const cb = prefs.integrations.cloudBackup || (prefs.integrations.cloudBackup = { provider: "dropbox", token: "", filename: "mochy-backup.json" });
+    bindSelect("st-cloud-provider", (v) => (cb.provider = v), false);
+    const cbTok = document.getElementById("st-cloud-token");
+    if (cbTok) cbTok.onchange = async () => { cb.token = cbTok.value.trim(); await save(); };
+    const cbFile = document.getElementById("st-cloud-file");
+    if (cbFile) cbFile.onchange = async () => { cb.filename = cbFile.value.trim() || "mochy-backup.json"; await save(); };
+    const cbUp = document.getElementById("st-cloud-upload-btn");
+    if (cbUp) {
+      cbUp.onclick = async () => {
+        cb.provider = document.getElementById("st-cloud-provider")?.value || cb.provider || "dropbox";
+        cb.token = document.getElementById("st-cloud-token")?.value.trim() || cb.token || "";
+        cb.filename = document.getElementById("st-cloud-file")?.value.trim() || cb.filename || "mochy-backup.json";
+        if (!cb.token) {
+          modalState.cloudBackupStatus = "Enter an OAuth access token first.";
+          rerender();
+          return;
+        }
+        modalState.cloudBackupStatus = `Uploading backup to ${cb.provider}...`;
+        rerender();
+        try {
+          await save();
+          await ctx.invoke("cloud_backup_upload", {
+            provider: cb.provider,
+            token: cb.token,
+            accessToken: cb.token,
+            filename: cb.filename
+          });
+          modalState.cloudBackupStatus = `Backup uploaded to ${cb.provider} (${cb.filename}).`;
+        } catch (e) {
+          modalState.cloudBackupStatus = `Cloud upload failed: ${e}`;
+        }
+        rerender();
+      };
+    }
+    const cbDown = document.getElementById("st-cloud-download-btn");
+    if (cbDown) {
+      cbDown.onclick = async () => {
+        cb.provider = document.getElementById("st-cloud-provider")?.value || cb.provider || "dropbox";
+        cb.token = document.getElementById("st-cloud-token")?.value.trim() || cb.token || "";
+        cb.filename = document.getElementById("st-cloud-file")?.value.trim() || cb.filename || "mochy-backup.json";
+        if (!cb.token) {
+          modalState.cloudBackupStatus = "Enter an OAuth access token first.";
+          rerender();
+          return;
+        }
+        modalState.cloudBackupStatus = `Restoring backup from ${cb.provider}...`;
+        rerender();
+        try {
+          const res = await ctx.invoke("cloud_backup_download", {
+            provider: cb.provider,
+            token: cb.token,
+            accessToken: cb.token,
+            filename: cb.filename
+          });
+          if (Array.isArray(res) && res[0]) await ctx.onImportedBackup(res[0], res[1]);
+          else if (res && (res.settings || res.library || res.snapshot)) {
+            await ctx.onImportedBackup(res.settings || null, res.library || res.snapshot || null);
+          }
+          modalState.cloudBackupStatus = `Backup restored from ${cb.provider}.`;
+        } catch (e) {
+          modalState.cloudBackupStatus = `Cloud restore failed: ${e}`;
+        }
+        rerender();
+      };
+    }
+
     const clrCacheBtn = document.getElementById("st-clear-cache-btn");
     if (clrCacheBtn) {
       clrCacheBtn.onclick = async () => {
@@ -2021,6 +2388,34 @@
         rerender();
       };
     }
+    const linkBtn = document.getElementById("int-link-import-btn");
+    if (linkBtn) {
+      linkBtn.onclick = async () => {
+        const inp = document.getElementById("int-link-import-url");
+        const url = (inp?.value || "").trim();
+        if (!url) {
+          modalState.linkImportStatus = "Paste a playlist or album link first.";
+          rerender();
+          return;
+        }
+        linkBtn.disabled = true;
+        modalState.linkImportStatus = "Importing tracks (matching on YouTube Music)...";
+        const st = document.getElementById("int-link-import-status");
+        if (st) st.textContent = modalState.linkImportStatus;
+        try {
+          const res = await ctx.invoke("import_playlist_link", { url });
+          if (res && res.snapshot) await ctx.onImportedBackup(null, res.snapshot);
+          const warn = res?.warning ? ` (${res.warning})` : "";
+          modalState.linkImportStatus = `Imported ${res?.importedCount || 0}/${res?.totalCount || 0} tracks into "${res?.playlistName || "Playlist"}" from ${res?.provider || "link"}${warn}`;
+          if (inp) inp.value = "";
+        } catch (e) {
+          modalState.linkImportStatus = `Import failed: ${e}`;
+        } finally {
+          linkBtn.disabled = false;
+          rerender();
+        }
+      };
+    }
     const csvExp = document.getElementById("int-csv-export-btn");
     if (csvExp) {
       csvExp.onclick = async () => {
@@ -2043,6 +2438,140 @@
         } catch (e) {
           ctx.showError?.(`CSV import failed: ${e}`);
         }
+      };
+    }
+
+    // YouTube Music Account Sign-In bindings
+    const ytmCookieInp = document.getElementById("int-ytm-cookie");
+    const ytmSaveBtn = document.getElementById("int-ytm-save-btn");
+    if (ytmSaveBtn) {
+      ytmSaveBtn.onclick = async () => {
+        const cookie = (ytmCookieInp?.value || "").trim();
+        settings.ytmCookie = cookie;
+        modalState.ytmStatus = cookie ? "Saving YouTube Music cookie..." : "Clearing YouTube Music cookie...";
+        rerender();
+        try {
+          await ctx.invoke("yt_set_cookie", { cookie });
+          await save();
+          modalState.ytmStatus = cookie ? "Cookie saved. Click Verify Account to test." : "Cookie cleared.";
+        } catch (e) {
+          modalState.ytmStatus = `Failed to save cookie: ${e}`;
+        }
+        rerender();
+      };
+    }
+    const ytmVerifyBtn = document.getElementById("int-ytm-verify-btn");
+    if (ytmVerifyBtn) {
+      ytmVerifyBtn.onclick = async () => {
+        const cookie = (ytmCookieInp?.value || settings.ytmCookie || "").trim();
+        if (cookie && cookie !== settings.ytmCookie) {
+          settings.ytmCookie = cookie;
+          await ctx.invoke("yt_set_cookie", { cookie }).catch(() => {});
+          await save();
+        }
+        modalState.ytmStatus = "Verifying YouTube Music account...";
+        rerender();
+        try {
+          const info = await ctx.invoke("yt_account_info");
+          modalState.ytmAccount = info || null;
+          modalState.ytmStatus = info ? `Verified: ${info.name || info.channelName || info.email || "Signed in"}` : "Not signed in.";
+        } catch (e) {
+          modalState.ytmAccount = null;
+          modalState.ytmStatus = `Verification failed: ${e}`;
+        }
+        rerender();
+      };
+    }
+    const ytmSyncBtn = document.getElementById("int-ytm-sync-btn");
+    if (ytmSyncBtn) {
+      ytmSyncBtn.onclick = async () => {
+        modalState.ytmStatus = "Syncing YouTube Music library...";
+        rerender();
+        try {
+          const res = await ctx.invoke("yt_sync_library");
+          const snap = res?.snapshot || (res?.likedIds ? res : null);
+          if (snap) await ctx.onImportedBackup(null, snap);
+          const count = res?.syncedCount ?? res?.likedCount ?? snap?.likedIds?.length ?? "";
+          modalState.ytmStatus = count !== "" ? `YTM Library synced (${count} items).` : "YTM Library synced.";
+        } catch (e) {
+          modalState.ytmStatus = `Sync failed: ${e}`;
+        }
+        rerender();
+      };
+    }
+
+    // Modules & Skins Manager bindings
+    const modRefreshBtn = document.getElementById("int-mod-refresh-btn");
+    if (modRefreshBtn) modRefreshBtn.onclick = () => loadModulesList(ctx);
+    const modInstallBtn = document.getElementById("int-mod-install-btn");
+    const modFileInput = document.getElementById("int-mod-file-input");
+    if (modInstallBtn && modFileInput) {
+      modInstallBtn.onclick = () => modFileInput.click();
+      modFileInput.onchange = () => {
+        const file = modFileInput.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          try {
+            const manifest = String(reader.result || "");
+            await ctx.invoke("modules_install", { manifestJson: manifest, manifest });
+            modalState.modulesStatus = `Installed ${file.name}.`;
+            await loadModulesList(ctx);
+            window.MochyParity2?.applyInstalledModules?.(pCtx());
+          } catch (e) {
+            modalState.modulesStatus = `Install failed: ${e}`;
+            rerender();
+          }
+        };
+        reader.readAsText(file);
+      };
+    }
+    layer.querySelectorAll("[data-mod-toggle]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.dataset.modToggle;
+        const enabled = !btn.classList.contains("on");
+        try {
+          await ctx.invoke("modules_toggle", { id, enabled });
+          await loadModulesList(ctx);
+          window.MochyParity2?.applyInstalledModules?.(pCtx());
+        } catch (e) {
+          modalState.modulesStatus = `Toggle failed: ${e}`;
+          rerender();
+        }
+      };
+    });
+    layer.querySelectorAll("[data-mod-rm]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.dataset.modRm;
+        try {
+          await ctx.invoke("modules_remove", { id });
+          modalState.modulesStatus = "Module removed.";
+          await loadModulesList(ctx);
+          window.MochyParity2?.applyInstalledModules?.(pCtx());
+        } catch (e) {
+          modalState.modulesStatus = `Remove failed: ${e}`;
+          rerender();
+        }
+      };
+    });
+
+    // Check for Updates
+    const updBtn = document.getElementById("ex-check-update-btn");
+    if (updBtn) {
+      updBtn.onclick = async () => {
+        modalState.updateStatus = "Checking for updates...";
+        rerender();
+        try {
+          const info = await ctx.invoke("check_app_update");
+          if (info?.hasUpdate || info?.updateAvailable) {
+            modalState.updateStatus = `Update available: ${info.latestVersion || info.version || "New release"}${info.url ? ` (${info.url})` : ""}`;
+          } else {
+            modalState.updateStatus = `You're up to date (${info?.currentVersion || info?.version || "latest"}).`;
+          }
+        } catch (e) {
+          modalState.updateStatus = `Update check failed: ${e}`;
+        }
+        rerender();
       };
     }
 
@@ -2089,7 +2618,11 @@
         modalState.category = isHit ? btn.dataset.hitCat : btn.dataset.msCat;
         modalState.audioLabSub = isHit ? btn.dataset.hitSub || null : null;
         if (isHit) modalState.searchQuery = "";
-        if (modalState.category === "storage") loadStorageStats(ctx);
+        if (modalState.category === "storage") {
+          loadStorageStats(ctx);
+          loadDownloadsList(ctx);
+        }
+        if (modalState.category === "integrations") loadModulesList(ctx);
         // device integration always opens on its list, like the phone's sheet
         if (modalState.category === "devices") window.MochyDevices?.reset();
         renderSettingsPage(ctx);
@@ -2107,6 +2640,26 @@
       modalState.storageStats = await ctx.invoke("storage_stats");
       if (pageIsShowing("storage")) renderSettingsPage(ctx);
     } catch (_) {}
+  }
+
+  async function loadDownloadsList(ctx) {
+    try {
+      const list = await ctx.invoke("downloads_list");
+      modalState.downloadsList = Array.isArray(list) ? list : [];
+    } catch (_) {
+      modalState.downloadsList = [];
+    }
+    if (pageIsShowing("storage")) renderSettingsPage(ctx);
+  }
+
+  async function loadModulesList(ctx) {
+    try {
+      const list = await ctx.invoke("modules_list");
+      modalState.modulesList = Array.isArray(list) ? list : [];
+    } catch (_) {
+      modalState.modulesList = [];
+    }
+    if (pageIsShowing("integrations")) renderSettingsPage(ctx);
   }
 
   // the card is built once and kept; closing only hides it and empties the page inside
@@ -2168,7 +2721,11 @@
         modalState.category = initialCat;
         modalState.audioLabSub = initialSub;
       }
-      if (modalState.category === "storage") loadStorageStats(ctx);
+      if (modalState.category === "storage") {
+        loadStorageStats(ctx);
+        loadDownloadsList(ctx);
+      }
+      if (modalState.category === "integrations") loadModulesList(ctx);
       if (initialCat === "devices") window.MochyDevices?.reset();
       renderSettingsPage(ctx);
       if (!modalState.open) showLayer(layer);

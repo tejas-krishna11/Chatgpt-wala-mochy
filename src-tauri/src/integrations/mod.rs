@@ -1571,3 +1571,733 @@ fn gurmukhi_consonant(c: char) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+
+// ------------------------------------------------------------------ Direct Link Playlist Importer
+// Ported from Mochy Music LinkImporter.kt + SoundCloudLink.kt (Spotify, Apple Music, Deezer, SoundCloud)
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkImportResult {
+    pub provider: String,
+    pub playlist_name: String,
+    pub tracks: Vec<(String, String, String)>,
+    pub warning: Option<String>,
+}
+
+const LINK_IMPORT_UA: &str = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+
+impl IntegrationsService {
+    pub async fn fetch_link_playlist(&self, raw_link: &str) -> Result<LinkImportResult, String> {
+        let extracted = Self::extract_link_url(raw_link.trim())
+            .ok_or_else(|| "That doesn't look like a valid playlist or album link.".to_string())?;
+        let short_hosts = [
+            "spotify.link",
+            "spotify.app.link",
+            "deezer.page.link",
+            "link.deezer.com",
+            "on.soundcloud.com",
+        ];
+        let url = if short_hosts.iter().any(|h| extracted.contains(h)) {
+            self.resolve_short_link(&extracted).await.unwrap_or(extracted)
+        } else {
+            extracted
+        };
+
+        if url.contains("spotify") {
+            self.fetch_spotify_link(&url).await
+        } else if url.contains("music.apple.com") {
+            self.fetch_apple_link(&url).await
+        } else if url.contains("deezer") {
+            self.fetch_deezer_link(&url).await
+        } else if url.contains("soundcloud.com") {
+            self.fetch_soundcloud_link(&url).await
+        } else {
+            Err("Paste a Spotify, Apple Music, Deezer, SoundCloud, or YouTube Music playlist/album link.".to_string())
+        }
+    }
+
+    fn extract_link_url(text: &str) -> Option<String> {
+        if text.starts_with("spotify:") {
+            return Some(text.to_string());
+        }
+        static URL_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = URL_RE.get_or_init(|| regex::Regex::new(r"https?://\S+").unwrap());
+        re.find(text).map(|m| {
+            m.as_str()
+                .trim_end_matches(|c| matches!(c, '.' | ',' | ')' | '"' | '\''))
+                .to_string()
+        })
+    }
+
+    async fn link_get_text(&self, url: &str, what: &str) -> Result<String, String> {
+        let resp = self
+            .http
+            .get(url)
+            .header("User-Agent", LINK_IMPORT_UA)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .await
+            .map_err(|e| format!("Couldn't reach {}: {}", what, e))?;
+        let status = resp.status().as_u16();
+        if (200..300).contains(&status) {
+            resp.text().await.map_err(|e| e.to_string())
+        } else if status == 404 {
+            Err(format!("{} wasn't found. Is it public?", what))
+        } else if status == 429 {
+            Err(format!("{} is rate-limiting requests. Try again in a minute.", what))
+        } else {
+            Err(format!("{} returned HTTP {}", what, status))
+        }
+    }
+
+    async fn resolve_short_link(&self, url: &str) -> Result<String, String> {
+        let resp = self
+            .http
+            .get(url)
+            .header("User-Agent", LINK_IMPORT_UA)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let final_url = resp.url().to_string();
+        if final_url.contains("open.spotify.com/") || final_url.contains("deezer.com/") || final_url.contains("soundcloud.com/") {
+            return Ok(final_url);
+        }
+        let body = resp.text().await.unwrap_or_default();
+        static SP_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let sp = SP_RE.get_or_init(|| regex::Regex::new(r"(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?|spotify:)(playlist|album)[/:]([A-Za-z0-9]{22})").unwrap());
+        if let Some(c) = sp.captures(&body) {
+            return Ok(format!("https://open.spotify.com/{}/{}", &c[1], &c[2]));
+        }
+        static DZ_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let dz = DZ_RE.get_or_init(|| regex::Regex::new(r"deezer\.com/(?:[a-z]{2}/)?(playlist|album)/(\d+)").unwrap());
+        if let Some(c) = dz.captures(&body) {
+            return Ok(format!("https://www.deezer.com/{}/{}", &c[1], &c[2]));
+        }
+        Ok(final_url)
+    }
+
+    async fn fetch_spotify_link(&self, url: &str) -> Result<LinkImportResult, String> {
+        static SP_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = SP_RE.get_or_init(|| regex::Regex::new(r"(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?|spotify:)(playlist|album)[/:]([A-Za-z0-9]{22})").unwrap());
+        let caps = re
+            .captures(url)
+            .ok_or_else(|| "Paste a Spotify playlist or album link.".to_string())?;
+        let kind = &caps[1];
+        let id = &caps[2];
+        let html = self
+            .link_get_text(&format!("https://open.spotify.com/embed/{}/{}", kind, id), "Spotify")
+            .await?;
+
+        static NEXT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let next_re = NEXT_RE.get_or_init(|| regex::Regex::new(r#"(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#).unwrap());
+        let json_str = next_re
+            .captures(&html)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str())
+            .ok_or_else(|| "Spotify changed its embed page format.".to_string())?;
+        let root: serde_json::Value = serde_json::from_str(json_str).map_err(|e| e.to_string())?;
+        let entity = root
+            .pointer("/props/pageProps/state/data/entity")
+            .ok_or_else(|| format!("That Spotify {} is private or doesn't exist.", kind))?;
+        let name = entity
+            .get("name")
+            .or_else(|| entity.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Spotify Import")
+            .to_string();
+        let album_name = if kind == "album" { name.clone() } else { String::new() };
+        let mut tracks = Vec::new();
+        if let Some(list) = entity.get("trackList").and_then(|v| v.as_array()) {
+            for item in list {
+                let Some(title) = item.get("title").and_then(|v| v.as_str()) else { continue };
+                let artist = item
+                    .get("subtitle")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .replace('\u{00A0}', " ");
+                tracks.push((title.to_string(), artist, album_name.clone()));
+            }
+        }
+        if tracks.is_empty() {
+            return Err(format!("That Spotify {} has no readable tracks.", kind));
+        }
+        let warning = if kind == "playlist" && tracks.len() >= 100 {
+            Some("Spotify links share up to the first 100 tracks; use CSV import for larger playlists.".to_string())
+        } else {
+            None
+        };
+        Ok(LinkImportResult {
+            provider: "Spotify".to_string(),
+            playlist_name: name,
+            tracks,
+            warning,
+        })
+    }
+
+    async fn fetch_apple_link(&self, url: &str) -> Result<LinkImportResult, String> {
+        static AP_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = AP_RE.get_or_init(|| regex::Regex::new(r"music\.apple\.com/[a-z]{2}/(playlist|album)/(?:[^/?#]+/)?(pl\.[A-Za-z0-9-]+|\d+)").unwrap());
+        let caps = re
+            .captures(url)
+            .ok_or_else(|| "Paste an Apple Music playlist or album link.".to_string())?;
+        let kind = &caps[1];
+        let page_url = url.split('#').next().unwrap_or(url);
+        let html = self.link_get_text(page_url, "Apple Music").await?;
+
+        static DATA_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let data_re = DATA_RE.get_or_init(|| regex::Regex::new(r#"(?s)<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>"#).unwrap());
+        let json_str = data_re
+            .captures(&html)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str())
+            .ok_or_else(|| "Apple Music page data not found.".to_string())?;
+        let root: serde_json::Value = serde_json::from_str(json_str).map_err(|e| e.to_string())?;
+        let page = root
+            .get("data")
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|v| v.get("data"))
+            .or_else(|| root.as_array().and_then(|a| a.first()).and_then(|v| v.get("data")))
+            .ok_or_else(|| format!("That Apple Music {} is private or doesn't exist.", kind))?;
+        let sections = page.get("sections").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+
+        let header = sections
+            .iter()
+            .find(|s| s.get("itemKind").and_then(|v| v.as_str()) == Some("containerDetailHeaderLockup"))
+            .and_then(|s| s.get("items"))
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first());
+        let name = header
+            .and_then(|h| h.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Apple Music Import")
+            .to_string();
+        let album_artist = header
+            .and_then(|h| h.get("subtitleLinks"))
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.first())
+            .and_then(|v| v.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+
+        let mut tracks = Vec::new();
+        for sec in &sections {
+            if sec.get("itemKind").and_then(|v| v.as_str()) != Some("trackLockup") {
+                continue;
+            }
+            if let Some(items) = sec.get("items").and_then(|v| v.as_array()) {
+                for item in items {
+                    let Some(title) = item.get("title").and_then(|v| v.as_str()) else { continue };
+                    let artist = item
+                        .get("artistName")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            let joined = item
+                                .get("subtitleLinks")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|x| x.get("title").and_then(|v| v.as_str()))
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                })
+                                .unwrap_or_default();
+                            if joined.is_empty() { album_artist.clone() } else { joined }
+                        });
+                    let album = if kind == "album" {
+                        name.clone()
+                    } else {
+                        item.get("tertiaryLinks")
+                            .and_then(|v| v.as_array())
+                            .and_then(|a| a.first())
+                            .and_then(|v| v.get("title"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    };
+                    tracks.push((title.to_string(), artist, album));
+                }
+            }
+        }
+        if tracks.is_empty() {
+            return Err(format!("That Apple Music {} has no readable tracks.", kind));
+        }
+        Ok(LinkImportResult {
+            provider: "Apple Music".to_string(),
+            playlist_name: name,
+            tracks,
+            warning: None,
+        })
+    }
+
+    async fn fetch_deezer_link(&self, url: &str) -> Result<LinkImportResult, String> {
+        static DZ_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = DZ_RE.get_or_init(|| regex::Regex::new(r"deezer\.com/(?:[a-z]{2}/)?(playlist|album)/(\d+)").unwrap());
+        let caps = re
+            .captures(url)
+            .ok_or_else(|| "Paste a Deezer playlist or album link.".to_string())?;
+        let kind = &caps[1];
+        let id = &caps[2];
+        let info_txt = self
+            .link_get_text(&format!("https://api.deezer.com/{}/{}", kind, id), "Deezer")
+            .await?;
+        let info: serde_json::Value = serde_json::from_str(&info_txt).map_err(|e| e.to_string())?;
+        if let Some(err) = info.get("error") {
+            let msg = err.get("message").and_then(|v| v.as_str()).unwrap_or("unknown error");
+            return Err(format!("Deezer: {}", msg));
+        }
+        let name = info
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Deezer Import")
+            .to_string();
+        let album_name = if kind == "album" { Some(name.clone()) } else { None };
+
+        let mut tracks = Vec::new();
+        let mut next_url = Some(format!("https://api.deezer.com/{}/{}/tracks?limit=100", kind, id));
+        let mut pages = 0;
+        while let Some(u) = next_url {
+            if pages >= 10 {
+                break;
+            }
+            pages += 1;
+            let txt = self.link_get_text(&u, "Deezer").await?;
+            let page: serde_json::Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+            if let Some(arr) = page.get("data").and_then(|v| v.as_array()) {
+                for item in arr {
+                    let Some(title) = item.get("title").and_then(|v| v.as_str()) else { continue };
+                    let artist = item
+                        .pointer("/artist/name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let album = album_name.clone().unwrap_or_else(|| {
+                        item.pointer("/album/title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    });
+                    tracks.push((title.to_string(), artist, album));
+                }
+            }
+            next_url = page
+                .get("next")
+                .and_then(|v| v.as_str())
+                .filter(|s| s.starts_with("https://api.deezer.com/"))
+                .map(|s| s.to_string());
+        }
+        if tracks.is_empty() {
+            return Err(format!("That Deezer {} has no readable tracks.", kind));
+        }
+        Ok(LinkImportResult {
+            provider: "Deezer".to_string(),
+            playlist_name: name,
+            tracks,
+            warning: None,
+        })
+    }
+
+    async fn fetch_soundcloud_client_id(&self) -> Result<String, String> {
+        let html = self.link_get_text("https://soundcloud.com", "SoundCloud").await?;
+        static SCRIPT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let sc_re = SCRIPT_RE.get_or_init(|| regex::Regex::new(r#"https://a-v2\.sndcdn\.com/assets/[^"'\s]+\.js"#).unwrap());
+        static CID_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let cid_re = CID_RE.get_or_init(|| regex::Regex::new(r#"client_id\s*[:=]\s*["']([A-Za-z0-9]{16,})["']"#).unwrap());
+        let urls: Vec<String> = sc_re.find_iter(&html).map(|m| m.as_str().to_string()).collect();
+        for js_url in urls.into_iter().rev().take(6) {
+            if let Ok(js) = self.link_get_text(&js_url, "SoundCloud").await {
+                if let Some(c) = cid_re.captures(&js) {
+                    return Ok(c[1].to_string());
+                }
+            }
+        }
+        Err("Could not obtain SoundCloud public client_id.".to_string())
+    }
+
+    async fn fetch_soundcloud_link(&self, url: &str) -> Result<LinkImportResult, String> {
+        static SET_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = SET_RE.get_or_init(|| regex::Regex::new(r"soundcloud\.com/([^/?#]+)/sets/([^/?#]+)").unwrap());
+        let caps = re
+            .captures(url)
+            .ok_or_else(|| "Paste a SoundCloud playlist or album (/sets/) link.".to_string())?;
+        let page = format!("https://soundcloud.com/{}/sets/{}", &caps[1], &caps[2]);
+        let cid = self.fetch_soundcloud_client_id().await?;
+        let encoded = url::form_urlencoded::byte_serialize(page.as_bytes()).collect::<String>();
+        let resolve_url = format!(
+            "https://api-v2.soundcloud.com/resolve?url={}&client_id={}",
+            encoded, cid
+        );
+        let txt = self.link_get_text(&resolve_url, "SoundCloud").await?;
+        let pl: serde_json::Value = serde_json::from_str(&txt).map_err(|e| e.to_string())?;
+        let name = pl
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("SoundCloud Import")
+            .to_string();
+        let entries = pl.get("tracks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let mut full_map: std::collections::HashMap<String, serde_json::Value> = std::collections::HashMap::new();
+        let mut missing = Vec::new();
+        for e in &entries {
+            if let Some(id) = e.get("id").and_then(|v| v.as_u64()).map(|n| n.to_string()) {
+                if e.get("title").and_then(|v| v.as_str()).is_some() {
+                    full_map.insert(id, e.clone());
+                } else {
+                    missing.push(id);
+                }
+            }
+        }
+        for chunk in missing.chunks(50) {
+            let ids = chunk.join(",");
+            let batch_url = format!(
+                "https://api-v2.soundcloud.com/tracks?ids={}&client_id={}",
+                ids, cid
+            );
+            if let Ok(btxt) = self.link_get_text(&batch_url, "SoundCloud").await {
+                if let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(&btxt) {
+                    for item in arr {
+                        if let Some(id) = item.get("id").and_then(|v| v.as_u64()).map(|n| n.to_string()) {
+                            full_map.insert(id, item);
+                        }
+                    }
+                }
+            }
+        }
+        let mut tracks = Vec::new();
+        for e in &entries {
+            let Some(id) = e.get("id").and_then(|v| v.as_u64()).map(|n| n.to_string()) else { continue };
+            let Some(obj) = full_map.get(&id) else { continue };
+            let Some(title) = obj.get("title").and_then(|v| v.as_str()) else { continue };
+            let artist = obj
+                .pointer("/publisher_metadata/artist")
+                .and_then(|v| v.as_str())
+                .or_else(|| obj.pointer("/user/username").and_then(|v| v.as_str()))
+                .unwrap_or("")
+                .to_string();
+            tracks.push((title.to_string(), artist, String::new()));
+        }
+        if tracks.is_empty() {
+            return Err("That SoundCloud playlist has no readable tracks.".to_string());
+        }
+        Ok(LinkImportResult {
+            provider: "SoundCloud".to_string(),
+            playlist_name: name,
+            tracks,
+            warning: None,
+        })
+    }
+
+    // ========================================================================
+    // Shazam Recognition, Dropbox / OneDrive Backup & GitHub App Updater
+    // ========================================================================
+
+    pub async fn shazam_recognize(
+        &self,
+        signature_uri: &str,
+        sample_ms: u64,
+    ) -> Result<Value, String> {
+        if signature_uri.trim().is_empty() {
+            return Err("Audio signature is empty.".to_string());
+        }
+        let uuid1 = Uuid::new_v4().to_string().to_uppercase();
+        let uuid2 = Uuid::new_v4().to_string().to_uppercase();
+        let url = format!(
+            "https://amp.shazam.com/discovery/v5/en/US/android/-/tag/{}/{}?sync=true&webv3=true&sampling=true&connected=&shazamapiversion=v3&sharehub=true&hubv5minorversion=v5.1&hidelb=true&video=v3",
+            uuid1, uuid2
+        );
+        let ts_ms = chrono::Utc::now().timestamp_millis();
+        let payload = json!({
+            "geolocation": { "altitude": 0, "latitude": 0, "longitude": 0 },
+            "signature": {
+                "samplems": sample_ms,
+                "timestamp": ts_ms,
+                "uri": signature_uri
+            },
+            "timestamp": ts_ms,
+            "timezone": "UTC"
+        });
+
+        let resp = self
+            .client
+            .post(&url)
+            .header(
+                reqwest::header::USER_AGENT,
+                "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8 Build/AP1A.240405.002)",
+            )
+            .header("Content-Language", "en_US")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| format!("Shazam request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("Shazam HTTP {}", resp.status().as_u16()));
+        }
+
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Shazam JSON parse failed: {}", e))?;
+
+        let Some(track) = body.get("track") else {
+            return Ok(json!({ "matched": false }));
+        };
+
+        let title = track.get("title").and_then(Value::as_str).unwrap_or("");
+        let artist = track.get("subtitle").and_then(Value::as_str).unwrap_or("");
+        let album = track
+            .get("sections")
+            .and_then(Value::as_array)
+            .and_then(|secs| {
+                secs.iter().find_map(|s| {
+                    s.get("metadata")
+                        .and_then(Value::as_array)
+                        .and_then(|meta| {
+                            meta.iter().find_map(|m| {
+                                if m.get("title").and_then(Value::as_str) == Some("Album") {
+                                    m.get("text").and_then(Value::as_str)
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                })
+            })
+            .unwrap_or("");
+        let cover_url = track
+            .pointer("/images/coverarthq")
+            .and_then(Value::as_str)
+            .or_else(|| track.pointer("/images/coverart").and_then(Value::as_str))
+            .unwrap_or("");
+        let isrc = track.get("isrc").and_then(Value::as_str).unwrap_or("");
+        let shazam_url = track.get("url").and_then(Value::as_str).unwrap_or("");
+
+        Ok(json!({
+            "matched": !title.is_empty(),
+            "title": title,
+            "artist": artist,
+            "album": album,
+            "coverUrl": cover_url,
+            "isrc": isrc,
+            "shazamUrl": shazam_url,
+        }))
+    }
+
+    pub async fn dropbox_upload(
+        &self,
+        access_token: &str,
+        path: &str,
+        body: String,
+    ) -> Result<(), String> {
+        let token = access_token.trim();
+        if token.is_empty() {
+            return Err("Dropbox access token is required.".to_string());
+        }
+        let norm_path = if path.trim().starts_with('/') {
+            path.trim().to_string()
+        } else {
+            format!("/{}", path.trim())
+        };
+        let api_arg = json!({
+            "path": norm_path,
+            "mode": "overwrite",
+            "autorename": false,
+            "mute": true
+        })
+        .to_string();
+
+        let resp = self
+            .client
+            .post("https://content.dropboxapi.com/2/files/upload")
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token))
+            .header("Dropbox-API-Arg", api_arg)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| format!("Dropbox upload failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let err_txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Dropbox upload HTTP {}: {}", status, err_txt));
+        }
+        Ok(())
+    }
+
+    pub async fn dropbox_download(
+        &self,
+        access_token: &str,
+        path: &str,
+    ) -> Result<String, String> {
+        let token = access_token.trim();
+        if token.is_empty() {
+            return Err("Dropbox access token is required.".to_string());
+        }
+        let norm_path = if path.trim().starts_with('/') {
+            path.trim().to_string()
+        } else {
+            format!("/{}", path.trim())
+        };
+        let api_arg = json!({ "path": norm_path }).to_string();
+
+        let resp = self
+            .client
+            .post("https://content.dropboxapi.com/2/files/download")
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token))
+            .header("Dropbox-API-Arg", api_arg)
+            .send()
+            .await
+            .map_err(|e| format!("Dropbox download failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let err_txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Dropbox download HTTP {}: {}", status, err_txt));
+        }
+        resp.text()
+            .await
+            .map_err(|e| format!("Failed reading Dropbox backup: {}", e))
+    }
+
+    pub async fn onedrive_upload(
+        &self,
+        access_token: &str,
+        filename: &str,
+        body: String,
+    ) -> Result<(), String> {
+        let token = access_token.trim();
+        if token.is_empty() {
+            return Err("OneDrive access token is required.".to_string());
+        }
+        let clean = filename.trim().trim_start_matches('/');
+        if clean.is_empty() || clean.contains("..") {
+            return Err("Invalid OneDrive filename.".to_string());
+        }
+        let encoded: String = url::form_urlencoded::byte_serialize(clean.as_bytes()).collect();
+        let url = format!(
+            "https://graph.microsoft.com/v1.0/me/drive/special/approot:/{}:/content",
+            encoded
+        );
+
+        let resp = self
+            .client
+            .put(&url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token))
+            .header(reqwest::header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| format!("OneDrive upload failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let err_txt = resp.text().await.unwrap_or_default();
+            return Err(format!("OneDrive upload HTTP {}: {}", status, err_txt));
+        }
+        Ok(())
+    }
+
+    pub async fn onedrive_download(
+        &self,
+        access_token: &str,
+        filename: &str,
+    ) -> Result<String, String> {
+        let token = access_token.trim();
+        if token.is_empty() {
+            return Err("OneDrive access token is required.".to_string());
+        }
+        let clean = filename.trim().trim_start_matches('/');
+        if clean.is_empty() || clean.contains("..") {
+            return Err("Invalid OneDrive filename.".to_string());
+        }
+        let encoded: String = url::form_urlencoded::byte_serialize(clean.as_bytes()).collect();
+        let url = format!(
+            "https://graph.microsoft.com/v1.0/me/drive/special/approot:/{}:/content",
+            encoded
+        );
+
+        let resp = self
+            .client
+            .get(&url)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token))
+            .send()
+            .await
+            .map_err(|e| format!("OneDrive download failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let err_txt = resp.text().await.unwrap_or_default();
+            return Err(format!("OneDrive download HTTP {}: {}", status, err_txt));
+        }
+        resp.text()
+            .await
+            .map_err(|e| format!("Failed reading OneDrive backup: {}", e))
+    }
+
+    pub async fn check_github_update(
+        &self,
+        repo: &str,
+        current_version: &str,
+    ) -> Result<Value, String> {
+        let clean_repo = repo.trim().trim_matches('/');
+        let parts: Vec<&str> = clean_repo.split('/').collect();
+        if parts.len() != 2
+            || parts.iter().any(|p| {
+                p.is_empty()
+                    || !p
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+            })
+        {
+            return Err("Repository must be in 'owner/repo' format.".to_string());
+        }
+
+        let url = format!("https://api.github.com/repos/{}/releases/latest", clean_repo);
+        let resp = self
+            .client
+            .get(&url)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(|e| format!("GitHub update check failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("GitHub API HTTP {}", resp.status().as_u16()));
+        }
+
+        let rel: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("GitHub JSON parse failed: {}", e))?;
+
+        let tag_name = rel.get("tag_name").and_then(Value::as_str).unwrap_or("");
+        let latest_version = tag_name.trim_start_matches('v').trim();
+        let current_clean = current_version.trim().trim_start_matches('v');
+        let parse_ver = |v: &str| -> (u64, u64, u64) {
+            let mut nums = v
+                .split(['.', '-', '+'])
+                .filter_map(|s| s.parse::<u64>().ok());
+            (
+                nums.next().unwrap_or(0),
+                nums.next().unwrap_or(0),
+                nums.next().unwrap_or(0),
+            )
+        };
+        let has_update = !latest_version.is_empty()
+            && parse_ver(latest_version) > parse_ver(current_clean);
+
+        Ok(json!({
+            "hasUpdate": has_update,
+            "currentVersion": current_clean,
+            "latestVersion": latest_version,
+            "tagName": tag_name,
+            "releaseName": rel.get("name").and_then(Value::as_str).unwrap_or(tag_name),
+            "notes": rel.get("body").and_then(Value::as_str).unwrap_or(""),
+            "url": rel.get("html_url").and_then(Value::as_str).unwrap_or(""),
+            "publishedAt": rel.get("published_at").and_then(Value::as_str).unwrap_or(""),
+        }))
+    }
+}
