@@ -1456,7 +1456,7 @@ async fn download_delete(state: State<'_, AppState>, song_id: String) -> Result<
 fn sanitize_filename(raw: &str) -> String {
     raw.chars()
         .map(|c| match c {
-            '/' | '\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
             _ => c,
         })
         .collect::<String>()
