@@ -16,7 +16,7 @@ jobs:
           - label: Windows
             os: windows-latest
           - label: macOS
-            os: macos-latest
+            os: macos-15-intel
           - label: Linux
             os: ubuntu-22.04
 
@@ -59,7 +59,7 @@ jobs:
         run: cargo tauri build
 
       - name: Upload installers
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: mochy-desktop-${{ matrix.label }}
           path: |

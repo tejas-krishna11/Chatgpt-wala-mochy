@@ -34,7 +34,7 @@ if-addrs = "0.15"
 ring = { version = "0.17", default-features = false, features = ["alloc"] }
 
 [profile.release]
-panic = "abort"
+panic = "unwind"
 codegen-units = 1
 lto = true
 opt-level = "s"

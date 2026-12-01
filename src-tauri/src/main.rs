@@ -23,11 +23,12 @@ use crate::lyrics::models::{
     Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, ProviderScanResult, Script,
 };
 use crate::lyrics::parser::LyricsParser;
-use crate::lyrics::service::LyricsService;
+use crate::lyrics::service::{populate_ruby_from_subline, LyricsService};
 use crate::modules::{ModuleManager, ModuleManifest, WebModule};
 use crate::palette::{Palette, PaletteCache};
 use crate::integrations::{
-    DiscordCustomActivity, IntegrationsService, DISCORD_CLIENT_ID, LASTFM_KEY, LASTFM_SECRET,
+    DiscordCustomActivity, IntegrationsService, ListenRoomState, ListenRoomStatus, SponsorSegment,
+    DISCORD_CLIENT_ID, LASTFM_KEY, LASTFM_SECRET,
 };
 use crate::metadata::{AboutSongInfo, CanvasResult, MetadataService};
 use crate::sources::SourceResolver;
@@ -317,7 +318,49 @@ async fn lyrics_get(
         .unwrap_or(false);
     let enabled = providers_for(&song, settings.ordered_enabled_providers());
     let query = LyricsQuery::from_song(&song, duration, lyrics_browse_id);
-    Ok(state.lyrics.lyrics(query, &enabled, order_first).await)
+    let mut outcome = state.lyrics.lyrics(query, &enabled, order_first).await;
+
+    let web_modules = modules::load_web_modules(&state.library.data_dir());
+    let track = modules::WebModuleTrack {
+        title: song.title.clone(),
+        artist: song.artist_names(),
+        album: song.album.as_ref().map(|a| a.name.clone()),
+        duration_secs: duration.or(song.duration),
+    };
+    for m in web_modules.iter().filter(|m| m.enabled && m.has_lyrics()) {
+        if let Some(mut lyr) =
+            modules::query_web_module_lyrics(&state.innertube.http, m, &track).await
+        {
+            lyr.provider = LyricsProvider::Module;
+            lyr.provider_name = m.name.clone();
+            populate_ruby_from_subline(&mut lyr);
+            let sample: String = lyr
+                .lines
+                .iter()
+                .take(40)
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let cand = LyricsCandidate {
+                id: format!("module:{}", m.id),
+                provider: LyricsProvider::Module,
+                provider_name: m.name.clone(),
+                lyrics: lyr.clone(),
+                order: outcome.candidates.len(),
+                script: Script::dominant(&sample),
+            };
+            outcome.candidates.push(cand);
+            let should_prefer = match &outcome.best {
+                None => true,
+                Some(current) => lyr.sync > current.sync,
+            };
+            if should_prefer {
+                outcome.best = Some(lyr);
+            }
+        }
+    }
+
+    Ok(outcome)
 }
 
 // youtube's own sources only know youtube's songs
@@ -864,6 +907,71 @@ async fn source_resolve(
         .resolve(&title, &artist, duration, &preferred_sources, &q, &servers)
         .await
     else {
+        let web_modules = modules::load_web_modules(&state.library.data_dir());
+        let track = modules::WebModuleTrack {
+            title: title.clone(),
+            artist: artist.clone(),
+            album: None,
+            duration_secs: duration.map(|d| d as i64),
+        };
+        for m in web_modules.iter().filter(|m| m.enabled && m.plays_songs()) {
+            if let Some(found) =
+                modules::query_web_module_stream(&state.innertube.http, m, &track).await
+            {
+                let fmt_lower = found.format.trim().to_ascii_lowercase();
+                let (codec, content_type, format_label) = if fmt_lower.contains("flac") {
+                    ("flac".to_string(), "audio/flac".to_string(), "FLAC".to_string())
+                } else if fmt_lower.contains("mp3") || fmt_lower.contains("mpeg") {
+                    ("mp3".to_string(), "audio/mpeg".to_string(), "MP3".to_string())
+                } else if fmt_lower.contains("opus") || fmt_lower.contains("webm") {
+                    ("opus".to_string(), "audio/webm".to_string(), "OPUS".to_string())
+                } else if fmt_lower.contains("ogg") {
+                    ("ogg".to_string(), "audio/ogg".to_string(), "OGG".to_string())
+                } else if fmt_lower.contains("wav") {
+                    ("wav".to_string(), "audio/wav".to_string(), "WAV".to_string())
+                } else {
+                    let c = if fmt_lower.is_empty() {
+                        "aac".to_string()
+                    } else {
+                        fmt_lower
+                    };
+                    let label = c.to_ascii_uppercase();
+                    (c, "audio/mp4".to_string(), label)
+                };
+                let key = uuid::Uuid::new_v4().to_string();
+                {
+                    let mut map = state.ext_streams.write().await;
+                    if map.len() > 256 {
+                        map.clear();
+                    }
+                    map.insert(
+                        key.clone(),
+                        ExternalStreamEntry {
+                            url: found.url.clone(),
+                            headers: Vec::new(),
+                            content_type: content_type.clone(),
+                        },
+                    );
+                }
+                let port = state.innertube.get_proxy_port().await;
+                let proxy_url = if port != 0 {
+                    format!("http://127.0.0.1:{}/ext-stream/{}", port, key)
+                } else {
+                    found.url.clone()
+                };
+                return Ok(Some(ResolvedSourceView {
+                    source: format!("module:{}", found.module),
+                    url: found.url,
+                    proxy_url,
+                    format_label,
+                    codec,
+                    bitrate_kbps: None,
+                    sample_rate_hz: None,
+                    bit_depth: None,
+                    content_type,
+                }));
+            }
+        }
         return Ok(None);
     };
     let key = uuid::Uuid::new_v4().to_string();
@@ -982,7 +1090,7 @@ async fn lyrics_romanize(
     state: State<'_, AppState>,
     lines: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    Ok(state.integrations.romanize_lines(lines))
+    Ok(state.integrations.romanize_lines(lines).await)
 }
 
 #[tauri::command]
@@ -1927,7 +2035,176 @@ async fn discord_set_custom_activity(
         .await
 }
 
+
+// ============================================================================
+// Profile Relaunch, SponsorBlock, LRC Import/Export, Listen Together & Window
+// ============================================================================
+
+#[tauri::command]
+fn profiles_switch_and_relaunch(app: AppHandle, id: String) -> Result<(), String> {
+    profiles::set_active(&id)?;
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Failed locating current executable: {}", e))?;
+    std::process::Command::new(exe)
+        .spawn()
+        .map_err(|e| format!("Failed relaunching Mochy: {}", e))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn sponsorblock_segments(
+    state: State<'_, AppState>,
+    video_id: String,
+) -> Result<Vec<SponsorSegment>, String> {
+    state.integrations.sponsorblock_segments(&video_id).await
+}
+
+#[tauri::command]
+async fn lyrics_import_lrc(
+    state: State<'_, AppState>,
+    song_id: String,
+    lrc_text: String,
+    file_name: Option<String>,
+) -> Result<Lyrics, String> {
+    let mut parsed = LyricsParser::parse(&lrc_text, LyricsProvider::Local)
+        .or_else(|| LyricsParser::plain(&lrc_text, LyricsProvider::Local))
+        .ok_or_else(|| "Could not parse any lyrics from the provided LRC text.".to_string())?;
+    parsed.provider = LyricsProvider::Local;
+    parsed.provider_name = file_name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "Local LRC".to_string());
+    populate_ruby_from_subline(&mut parsed);
+    state.lyrics.set_chosen(&song_id, parsed.clone()).await;
+    Ok(parsed)
+}
+
+#[tauri::command]
+async fn lyrics_export_lrc(
+    app: AppHandle,
+    title: String,
+    artist: String,
+    lrc_text: String,
+) -> Result<String, String> {
+    let base = if artist.trim().is_empty() {
+        title.trim().to_string()
+    } else if title.trim().is_empty() {
+        artist.trim().to_string()
+    } else {
+        format!("{} - {}", artist.trim(), title.trim())
+    };
+    let clean_base = sanitize_filename(&base);
+    let default_name = if clean_base.is_empty() {
+        "lyrics.lrc".to_string()
+    } else {
+        format!("{}.lrc", clean_base)
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("LRC Lyrics", &["lrc", "txt"])
+        .save_file(move |file| {
+            let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+        });
+    let Some(path) = rx.await.ok().flatten() else {
+        return Err("Export canceled.".to_string());
+    };
+    tokio::fs::write(&path, lrc_text)
+        .await
+        .map_err(|e| format!("Failed saving LRC file: {}", e))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn listen_together_start_host(
+    state: State<'_, AppState>,
+    room_name: String,
+    host_name: Option<String>,
+) -> Result<ListenRoomStatus, String> {
+    state
+        .integrations
+        .listen_together_start_host(room_name, host_name)
+        .await
+}
+
+#[tauri::command]
+async fn listen_together_stop(state: State<'_, AppState>) -> Result<(), String> {
+    state.integrations.listen_together_stop().await
+}
+
+#[tauri::command]
+async fn listen_together_status(state: State<'_, AppState>) -> Result<ListenRoomStatus, String> {
+    state.integrations.listen_together_status().await
+}
+
+#[tauri::command]
+async fn listen_together_update(
+    state: State<'_, AppState>,
+    room_state: ListenRoomState,
+) -> Result<(), String> {
+    state.integrations.listen_together_update(room_state).await
+}
+
+#[tauri::command]
+async fn listen_together_poll_peer(
+    state: State<'_, AppState>,
+    host_url: String,
+    listener_name: Option<String>,
+) -> Result<ListenRoomState, String> {
+    state
+        .integrations
+        .listen_together_poll_peer(&host_url, listener_name.as_deref())
+        .await
+}
+
+#[tauri::command]
+fn window_set_always_on_top(
+    window: tauri::WebviewWindow,
+    always_on_top: bool,
+) -> Result<(), String> {
+    window
+        .set_always_on_top(always_on_top)
+        .map_err(|e| format!("Failed updating always-on-top: {}", e))
+}
+
+#[tauri::command]
+fn window_set_mini_mode(window: tauri::WebviewWindow, mini: bool) -> Result<(), String> {
+    if mini {
+        window
+            .set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(340.0, 120.0))))
+            .map_err(|e| format!("Failed setting mini min size: {}", e))?;
+        window
+            .set_size(tauri::Size::Logical(tauri::LogicalSize::new(380.0, 140.0)))
+            .map_err(|e| format!("Failed setting mini window size: {}", e))?;
+        window
+            .set_always_on_top(true)
+            .map_err(|e| format!("Failed enabling always-on-top: {}", e))?;
+    } else {
+        window
+            .set_min_size(Some(tauri::Size::Logical(tauri::LogicalSize::new(640.0, 540.0))))
+            .map_err(|e| format!("Failed restoring min size: {}", e))?;
+        window
+            .set_size(tauri::Size::Logical(tauri::LogicalSize::new(1240.0, 800.0)))
+            .map_err(|e| format!("Failed restoring window size: {}", e))?;
+        window
+            .set_always_on_top(false)
+            .map_err(|e| format!("Failed disabling always-on-top: {}", e))?;
+    }
+    Ok(())
+}
+
 fn main() {
+    std::panic::set_hook(Box::new(|info| {
+        let log_dir = profiles::base_dir();
+        let _ = std::fs::create_dir_all(&log_dir);
+        let msg = format!("[{}] PANIC: {}\n", chrono::Utc::now().to_rfc3339(), info);
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_dir.join("crash.log"))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
+    }));
     updater::tidy();
     let innertube = InnerTube::new();
     let lyrics = LyricsService::new(innertube.clone());
@@ -2110,6 +2387,17 @@ fn main() {
             listenbrainz_validate_token,
             discord_get_status,
             discord_set_custom_activity,
+            profiles_switch_and_relaunch,
+            sponsorblock_segments,
+            lyrics_import_lrc,
+            lyrics_export_lrc,
+            listen_together_start_host,
+            listen_together_stop,
+            listen_together_status,
+            listen_together_update,
+            listen_together_poll_peer,
+            window_set_always_on_top,
+            window_set_mini_mode,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mochy");

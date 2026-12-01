@@ -33,10 +33,20 @@ pub struct ProxyContext {
 }
 
 pub async fn start_proxy(ctx: ProxyContext) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("Failed to bind local stream proxy");
-    let port = listener.local_addr().unwrap().port();
+    let listener = match TcpListener::bind("127.0.0.1:0").await {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("[proxy] failed to bind local stream proxy: {e}");
+            return 0;
+        }
+    };
+    let port = match listener.local_addr() {
+        Ok(addr) => addr.port(),
+        Err(e) => {
+            eprintln!("[proxy] failed to read proxy address: {e}");
+            return 0;
+        }
+    };
     ctx.innertube.set_proxy_port(port).await;
 
     tokio::spawn(async move {

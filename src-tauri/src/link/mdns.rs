@@ -65,7 +65,7 @@ impl Mdns {
                                         port: info.port,
                                         kind: info.get_property_val_str(ATTR_KIND).unwrap_or("tv").to_string(),
                                     };
-                                    let mut all = found.lock().unwrap();
+                                    let mut all = found.lock().unwrap_or_else(|e| e.into_inner());
                                     all.entry(service.to_string()).or_default().insert(info.fullname.clone(), peer);
                                     true
                                 }
@@ -73,7 +73,7 @@ impl Mdns {
                             }
                         }
                         ServiceEvent::ServiceRemoved(_, fullname) => {
-                            let mut all = found.lock().unwrap();
+                            let mut all = found.lock().unwrap_or_else(|e| e.into_inner());
                             all.get_mut(service).map(|m| m.remove(&fullname).is_some()).unwrap_or(false)
                         }
                         _ => false,
@@ -87,7 +87,7 @@ impl Mdns {
     }
 
     pub fn peers(&self, service: &str) -> Vec<Peer> {
-        let all = self.found.lock().unwrap();
+        let all = self.found.lock().unwrap_or_else(|e| e.into_inner());
         let mut list: Vec<Peer> = all.get(service).map(|m| m.values().cloned().collect()).unwrap_or_default();
         list.sort_by(|a, b| a.id.cmp(&b.id));
         list.dedup_by(|a, b| a.id == b.id);
@@ -111,7 +111,7 @@ impl Mdns {
                 let info = info.enable_addr_auto();
                 let fullname = info.get_fullname().to_string();
                 if daemon.register(info).is_ok() {
-                    self.adverts.lock().unwrap().insert(service.to_string(), fullname);
+                    self.adverts.lock().unwrap_or_else(|e| e.into_inner()).insert(service.to_string(), fullname);
                 }
             }
             Err(e) => eprintln!("[link] couldn't advertise {service}: {e}"),
@@ -120,7 +120,7 @@ impl Mdns {
 
     pub fn withdraw(&self, service: &str) {
         let Some(daemon) = &self.daemon else { return };
-        if let Some(fullname) = self.adverts.lock().unwrap().remove(service) {
+        if let Some(fullname) = self.adverts.lock().unwrap_or_else(|e| e.into_inner()).remove(service) {
             let _ = daemon.unregister(&fullname);
         }
     }

@@ -1186,3 +1186,297 @@
   15%, 45%, 75% { transform: translateX(-9px); }
   30%, 60%, 90% { transform: translateX(9px); }
 }
+
+/* --------------------------------------------------------------------------
+   8. Lyrics Popover Import/Export Footer & Ruby Promotion
+   -------------------------------------------------------------------------- */
+.v101-lyrics-pop-foot {
+  padding: 8px 10px;
+  border-top: 1px solid var(--v101-stroke);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.v101-lyrics-pop-foot-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.v101-ruby-promoted {
+  display: none !important;
+}
+
+/* --------------------------------------------------------------------------
+   9. Listen Together (Synced Room Modal & Live Green Pill)
+   -------------------------------------------------------------------------- */
+.v101-lt-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--v101-surface);
+  border: 1px solid var(--v101-stroke);
+  margin-bottom: 16px;
+}
+.v101-lt-tab {
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--v101-text-2);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s;
+}
+.v101-lt-tab.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.v101-lt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.v101-lt-url-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--v101-surface);
+  border: 1px solid rgba(48, 209, 88, 0.32);
+}
+.v101-lt-url-code {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: #30d158;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+.v101-lt-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(48, 209, 88, 0.08);
+  border: 1px solid rgba(48, 209, 88, 0.24);
+}
+.v101-lt-live-pill {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9650;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(48, 209, 88, 0.38);
+  background: rgba(14, 24, 18, 0.86);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #30d158;
+  font-family: var(--font-sans, "Inter", sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  transition: transform 0.2s var(--v101-spring), background 0.16s;
+  -webkit-app-region: no-drag;
+}
+.v101-lt-live-pill:hover {
+  background: rgba(20, 38, 26, 0.94);
+  transform: translateX(-50%) scale(1.03);
+}
+.v101-lt-live-pill .v101-status-dot.online {
+  width: 7px;
+  height: 7px;
+}
+
+/* --------------------------------------------------------------------------
+   10. Window Pin & Mini Player Controls + Compact Full-Bleed Mini Strip
+   -------------------------------------------------------------------------- */
+.win-linux-controls button.v101-win-extra {
+  color: rgba(255, 255, 255, 0.78);
+}
+.win-linux-controls button.v101-win-extra:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+.win-linux-controls button.v101-win-extra.active {
+  color: var(--v101-accent, #ff375f);
+  background: rgba(255, 55, 95, 0.16);
+}
+
+#v101-mini-strip {
+  display: none;
+}
+
+body.v101-mini-player #sidebar,
+body.v101-mini-player #main-area,
+body.v101-mini-player #right-pane,
+body.v101-mini-player #right-pane-scrim,
+body.v101-mini-player #corner-nav,
+body.v101-mini-player #full-player,
+body.v101-mini-player #win-linux-controls,
+body.v101-mini-player #window-drag-bar {
+  display: none !important;
+}
+
+body.v101-mini-player #v101-mini-strip {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background:
+    radial-gradient(circle at 12% 20%, rgba(255, 55, 95, 0.18), transparent 55%),
+    rgba(12, 12, 15, 0.96);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  color: #fff;
+  font-family: var(--font-sans, "Inter", sans-serif);
+  padding: 10px 14px 10px;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.v101-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.v101-mini-cover {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: #1c1c20;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 20px;
+  color: var(--v101-text-3);
+}
+.v101-mini-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.v101-mini-meta {
+  flex: 1;
+  min-width: 0;
+  cursor: grab;
+}
+.v101-mini-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v101-mini-artist {
+  font-size: 11.5px;
+  color: var(--v101-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.v101-mini-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+.v101-mini-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, transform 0.2s var(--v101-spring);
+}
+.v101-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.v101-mini-btn:active {
+  transform: scale(0.9);
+}
+.v101-mini-btn.play {
+  width: 36px;
+  height: 36px;
+  background: #ffffff;
+  color: #0a0a0c;
+}
+.v101-mini-btn.play:hover {
+  background: rgba(255, 255, 255, 0.88);
+  color: #0a0a0c;
+}
+.v101-mini-btn.active {
+  color: var(--v101-accent, #ff375f);
+  background: rgba(255, 55, 95, 0.18);
+}
+
+.v101-mini-seek-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  -webkit-app-region: no-drag;
+}
+.v101-mini-time {
+  font-size: 10.5px;
+  color: var(--v101-text-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+}
+.v101-mini-time.end {
+  text-align: right;
+}
+.v101-mini-seek {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+.v101-mini-seek-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff375f, #ff6b8b);
+  pointer-events: none;
+}

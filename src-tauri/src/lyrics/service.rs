@@ -1,6 +1,6 @@
 use crate::lyrics::models::{
     Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, LyricsSync,
-    ProviderScanResult, Script,
+    ProviderScanResult, Ruby, Script,
 };
 use crate::lyrics::parser::LyricsParser;
 use crate::lyrics::providers::{self, LyricsHTTP};
@@ -75,6 +75,84 @@ impl LyricsCache {
     }
 }
 
+fn is_cjk_kana_hangul(c: char) -> bool {
+    let v = c as u32;
+    matches!(
+        v,
+        0x3040..=0x30FF
+            | 0x31F0..=0x31FF
+            | 0xFF66..=0xFF9F
+            | 0x4E00..=0x9FFF
+            | 0x3400..=0x4DBF
+            | 0xF900..=0xFAFF
+            | 0xAC00..=0xD7AF
+            | 0x1100..=0x11FF
+            | 0x3130..=0x318F
+    )
+}
+
+/// Populates furigana / pinyin / romaji `ruby` spans on CJK/Kana/Hangul lines
+/// that carry a `sub_line` (e.g. TTML `x-roman`) and have no ruby spans yet.
+pub fn populate_ruby_from_subline(lyrics: &mut Lyrics) {
+    for line in &mut lyrics.lines {
+        if !line.ruby.is_empty() {
+            continue;
+        }
+        let Some(sub) = line
+            .sub_line
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if !line.text.chars().any(is_cjk_kana_hangul) {
+            continue;
+        }
+
+        let mut base_spans: Vec<(usize, usize)> = Vec::new();
+        let mut span_start: Option<usize> = None;
+        for (idx, ch) in line.text.char_indices() {
+            if ch.is_whitespace() {
+                if let Some(s) = span_start.take() {
+                    base_spans.push((s, idx));
+                }
+            } else if span_start.is_none() {
+                span_start = Some(idx);
+            }
+        }
+        if let Some(s) = span_start {
+            base_spans.push((s, line.text.len()));
+        }
+        if base_spans.is_empty() {
+            continue;
+        }
+
+        let reading_tokens: Vec<&str> = sub.split_whitespace().collect();
+        if base_spans.len() > 1 && base_spans.len() == reading_tokens.len() {
+            for ((start, end), token) in base_spans.into_iter().zip(reading_tokens.into_iter()) {
+                if line.text[start..end].chars().any(is_cjk_kana_hangul) && !token.is_empty() {
+                    line.ruby.push(Ruby {
+                        start,
+                        end,
+                        text: token.to_string(),
+                    });
+                }
+            }
+        } else {
+            let start = base_spans.first().map(|(s, _)| *s).unwrap_or(0);
+            let end = base_spans.last().map(|(_, e)| *e).unwrap_or(line.text.len());
+            if start < end {
+                line.ruby.push(Ruby {
+                    start,
+                    end,
+                    text: sub.to_string(),
+                });
+            }
+        }
+    }
+}
+
 pub struct LyricsService {
     http: Arc<LyricsHTTP>,
     innertube: Arc<InnerTube>,
@@ -99,7 +177,8 @@ impl LyricsService {
         ordered_enabled: &[LyricsProvider],
         order_first: bool,
     ) -> LyricsOutcome {
-        if let Some(picked) = self.chosen.read().await.get(&query.video_id).cloned() {
+        if let Some(mut picked) = self.chosen.read().await.get(&query.video_id).cloned() {
+            populate_ruby_from_subline(&mut picked);
             let candidates = self
                 .cache
                 .read()
@@ -113,7 +192,13 @@ impl LyricsService {
             };
         }
 
-        if let Some(cached) = self.cache.read().await.get(&query.video_id) {
+        if let Some(mut cached) = self.cache.read().await.get(&query.video_id) {
+            if let Some(ref mut best) = cached.best {
+                populate_ruby_from_subline(best);
+            }
+            for cand in &mut cached.candidates {
+                populate_ruby_from_subline(&mut cand.lyrics);
+            }
             return cached;
         }
 
@@ -140,10 +225,16 @@ impl LyricsService {
             best = Self::pick_best(&candidates, &query, ordered_enabled.len(), order_first);
         }
 
-        let outcome = LyricsOutcome {
+        let mut outcome = LyricsOutcome {
             best: best.map(|b| b.lyrics),
             candidates,
         };
+        if let Some(ref mut b) = outcome.best {
+            populate_ruby_from_subline(b);
+        }
+        for cand in &mut outcome.candidates {
+            populate_ruby_from_subline(&mut cand.lyrics);
+        }
         let ttl = if outcome.best.as_ref().map(|b| b.is_synced).unwrap_or(false) {
             None
         } else {
@@ -251,7 +342,16 @@ impl LyricsService {
         results
     }
 
-    pub async fn choose(&self, lyrics: Lyrics, video_id: &str) {
+    pub async fn choose(&self, mut lyrics: Lyrics, video_id: &str) {
+        populate_ruby_from_subline(&mut lyrics);
+        self.chosen
+            .write()
+            .await
+            .insert(video_id.to_string(), lyrics);
+    }
+
+    pub async fn set_chosen(&self, video_id: &str, mut lyrics: Lyrics) {
+        populate_ruby_from_subline(&mut lyrics);
         self.chosen
             .write()
             .await
@@ -413,13 +513,13 @@ impl LyricsService {
                 .await
                 .ok()
                 .flatten(),
-            LyricsProvider::Module => None,
+            LyricsProvider::Module | LyricsProvider::Local => None,
         }?;
 
         if raw.trim().is_empty() {
             return None;
         }
-        let lyrics = LyricsParser::parse(&raw, provider)?;
+        let mut lyrics = LyricsParser::parse(&raw, provider)?;
         if lyrics.lines.is_empty() {
             return None;
         }
@@ -433,6 +533,7 @@ impl LyricsService {
         if !sample_text.chars().any(|c| c.is_alphabetic()) {
             return None;
         }
+        populate_ruby_from_subline(&mut lyrics);
         let script = Script::dominant(&sample_text);
         Some(LyricsCandidate {
             id: provider.as_str().to_string(),

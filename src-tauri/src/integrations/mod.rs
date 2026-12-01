@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -6,7 +7,7 @@ use base64::Engine;
 use reqwest::Client;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
@@ -202,9 +203,53 @@ struct DiscordConnection {
     stream: DiscordStream,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SponsorSegment {
+    pub start: f64,
+    pub end: f64,
+    pub category: String,
+    pub uuid: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenRoomState {
+    pub room_name: String,
+    pub host_name: String,
+    pub song_id: String,
+    pub title: String,
+    pub artist: String,
+    pub thumbnail: Option<String>,
+    pub position_ms: i64,
+    pub playing: bool,
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub listeners: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenRoomStatus {
+    pub active: bool,
+    pub role: String,
+    pub port: u16,
+    pub local_url: String,
+    pub state: Option<ListenRoomState>,
+}
+
+struct ListenRoomRuntime {
+    role: String,
+    port: u16,
+    local_url: String,
+    state: Arc<RwLock<ListenRoomState>>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
 pub struct IntegrationsService {
     client: Client,
     discord: Mutex<Option<DiscordConnection>>,
+    room: Arc<RwLock<Option<ListenRoomRuntime>>>,
 }
 
 impl Default for IntegrationsService {
@@ -223,6 +268,7 @@ impl IntegrationsService {
         Self {
             client,
             discord: Mutex::new(None),
+            room: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -855,10 +901,81 @@ impl IntegrationsService {
         Ok(fallback)
     }
 
-    /// Deterministic romanization for Hiragana/Katakana, Hangul, Cyrillic, Greek,
-    /// Devanagari, and Gurmukhi (Punjabi).
-    pub fn romanize_lines(&self, lines: Vec<String>) -> Vec<String> {
+    /// Romanizes lyrics lines. Uses Google Translate `dt=rm` when CJK/Kanji
+    /// ideographs are present (for accurate Kanji/Hanzi readings), falling back
+    /// seamlessly to deterministic offline romanization (Kana, Hangul, Cyrillic,
+    /// Greek, Devanagari, Gurmukhi).
+    pub async fn romanize_lines(&self, lines: Vec<String>) -> Vec<String> {
+        let has_cjk = lines.iter().any(|l| contains_cjk_ideograph(l));
+        if !has_cjk {
+            return lines.into_iter().map(|line| romanize_text(&line)).collect();
+        }
+        if let Some(online) = self.romanize_google_cjk(&lines).await {
+            return lines
+                .into_iter()
+                .zip(online.into_iter())
+                .map(|(orig, rom)| {
+                    let trimmed = rom.trim();
+                    if trimmed.is_empty() {
+                        romanize_text(&orig)
+                    } else if trimmed.chars().any(is_kana)
+                        || trimmed.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c))
+                    {
+                        romanize_text(trimmed)
+                    } else {
+                        trimmed.to_string()
+                    }
+                })
+                .collect();
+        }
         lines.into_iter().map(|line| romanize_text(&line)).collect()
+    }
+
+    async fn romanize_google_cjk(&self, lines: &[String]) -> Option<Vec<String>> {
+        let mut output = Vec::with_capacity(lines.len());
+        let mut idx = 0;
+        while idx < lines.len() {
+            let mut batch = Vec::new();
+            let mut byte_count = 0usize;
+            while idx < lines.len() && batch.len() < 20 && byte_count < 1200 {
+                byte_count += lines[idx].len() + 1;
+                batch.push(lines[idx].as_str());
+                idx += 1;
+            }
+            let joined = batch.join("\n");
+            let encoded_q: String =
+                url::form_urlencoded::byte_serialize(joined.as_bytes()).collect();
+            let url = format!(
+                "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q={}",
+                encoded_q
+            );
+            let resp = self
+                .client
+                .get(&url)
+                .timeout(Duration::from_secs(6))
+                .send()
+                .await
+                .ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let json: Value = resp.json().await.ok()?;
+            let mut full = String::new();
+            if let Some(segments) = json.get(0).and_then(Value::as_array) {
+                for seg in segments {
+                    if let Some(part) = seg.get(3).and_then(Value::as_str) {
+                        full.push_str(part);
+                    }
+                }
+            }
+            if full.trim().is_empty() {
+                return None;
+            }
+            let mut split_lines: Vec<String> = full.split('\n').map(str::to_string).collect();
+            split_lines.resize(batch.len(), String::new());
+            output.extend(split_lines);
+        }
+        Some(output)
     }
 
     // ========================================================================
@@ -1457,6 +1574,15 @@ fn parse_rfc4180_csv(input: &str) -> Vec<Vec<String>> {
 // Deterministic Multi-Script Romanization
 // (Hiragana/Katakana, Hangul, Cyrillic, Greek, Devanagari, Gurmukhi/Punjabi)
 // ============================================================================
+
+fn contains_cjk_ideograph(s: &str) -> bool {
+    s.chars().any(|c| {
+        let v = c as u32;
+        (0x4E00..=0x9FFF).contains(&v)
+            || (0x3400..=0x4DBF).contains(&v)
+            || (0xF900..=0xFAFF).contains(&v)
+    })
+}
 
 fn romanize_text(input: &str) -> String {
     let chars: Vec<char> = input.chars().collect();
@@ -2647,4 +2773,420 @@ impl IntegrationsService {
             "publishedAt": rel.get("published_at").and_then(Value::as_str).unwrap_or(""),
         }))
     }
+    // ========================================================================
+    // SponsorBlock
+    // ========================================================================
+
+    pub async fn sponsorblock_segments(&self, video_id: &str) -> Result<Vec<SponsorSegment>, String> {
+        let clean_id = video_id.trim();
+        if clean_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        let encoded_id: String =
+            url::form_urlencoded::byte_serialize(clean_id.as_bytes()).collect();
+        let categories =
+            r#"["music_offtopic","sponsor","intro","outro","selfpromo","interaction"]"#;
+        let encoded_cats: String =
+            url::form_urlencoded::byte_serialize(categories.as_bytes()).collect();
+        let url = format!(
+            "https://sponsor.ajay.app/api/skipSegments?videoID={}&categories={}",
+            encoded_id, encoded_cats
+        );
+        let resp = self
+            .client
+            .get(&url)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .map_err(|e| format!("SponsorBlock request failed: {}", e))?;
+
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        if !resp.status().is_success() {
+            return Err(format!("SponsorBlock HTTP {}", resp.status().as_u16()));
+        }
+
+        let items: Vec<Value> = resp
+            .json()
+            .await
+            .map_err(|e| format!("SponsorBlock JSON error: {}", e))?;
+
+        let mut out = Vec::new();
+        for item in items {
+            let Some(seg) = item.get("segment").and_then(Value::as_array) else {
+                continue;
+            };
+            let Some(start) = seg.first().and_then(Value::as_f64) else {
+                continue;
+            };
+            let Some(end) = seg.get(1).and_then(Value::as_f64) else {
+                continue;
+            };
+            if end <= start {
+                continue;
+            }
+            let category = item
+                .get("category")
+                .and_then(Value::as_str)
+                .unwrap_or("sponsor")
+                .to_string();
+            let uuid = item
+                .get("UUID")
+                .or_else(|| item.get("uuid"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            out.push(SponsorSegment {
+                start,
+                end,
+                category,
+                uuid,
+            });
+        }
+        out.sort_by(|a, b| {
+            a.start
+                .partial_cmp(&b.start)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        Ok(out)
+    }
+
+    // ========================================================================
+    // Listen Together Synced Room (Pure-Rust LAN HTTP Server + Peer Poller)
+    // ========================================================================
+
+    pub async fn listen_together_start_host(
+        &self,
+        room_name: String,
+        host_name: Option<String>,
+    ) -> Result<ListenRoomStatus, String> {
+        let _ = self.listen_together_stop().await;
+
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:0")
+            .await
+            .map_err(|e| format!("Failed to bind Listen Together server: {}", e))?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| format!("Failed reading Listen Together port: {}", e))?
+            .port();
+
+        let ip = local_lan_ip();
+        let local_url = format!("http://{}:{}", ip, port);
+        let clean_room = room_name.trim();
+        let final_room_name = if clean_room.is_empty() {
+            "Mochy Room".to_string()
+        } else {
+            clean_room.to_string()
+        };
+        let final_host_name = host_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                whoami::realname()
+                    .ok()
+                    .and_then(|n| n.split_whitespace().next().map(str::to_string))
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| "Host".to_string())
+            });
+
+        let initial_state = ListenRoomState {
+            room_name: final_room_name,
+            host_name: final_host_name,
+            song_id: String::new(),
+            title: String::new(),
+            artist: String::new(),
+            thumbnail: None,
+            position_ms: 0,
+            playing: false,
+            updated_at_ms: chrono::Utc::now().timestamp_millis(),
+            listeners: Vec::new(),
+        };
+
+        let shared_state = Arc::new(RwLock::new(initial_state.clone()));
+        let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let state_for_server = shared_state.clone();
+
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut shutdown_rx => {
+                        break;
+                    }
+                    accepted = listener.accept() => {
+                        let Ok((stream, _)) = accepted else {
+                            continue;
+                        };
+                        let st = state_for_server.clone();
+                        tokio::spawn(async move {
+                            let _ = handle_listen_room_conn(stream, st).await;
+                        });
+                    }
+                }
+            }
+        });
+
+        let runtime = ListenRoomRuntime {
+            role: "host".to_string(),
+            port,
+            local_url: local_url.clone(),
+            state: shared_state,
+            shutdown: Some(shutdown_tx),
+        };
+        *self.room.write().await = Some(runtime);
+
+        Ok(ListenRoomStatus {
+            active: true,
+            role: "host".to_string(),
+            port,
+            local_url,
+            state: Some(initial_state),
+        })
+    }
+
+    pub async fn listen_together_stop(&self) -> Result<(), String> {
+        if let Some(mut rt) = self.room.write().await.take() {
+            if let Some(tx) = rt.shutdown.take() {
+                let _ = tx.send(());
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn listen_together_status(&self) -> Result<ListenRoomStatus, String> {
+        let guard = self.room.read().await;
+        if let Some(rt) = guard.as_ref() {
+            let st = rt.state.read().await.clone();
+            Ok(ListenRoomStatus {
+                active: true,
+                role: rt.role.clone(),
+                port: rt.port,
+                local_url: rt.local_url.clone(),
+                state: Some(st),
+            })
+        } else {
+            Ok(ListenRoomStatus {
+                active: false,
+                role: "none".to_string(),
+                port: 0,
+                local_url: String::new(),
+                state: None,
+            })
+        }
+    }
+
+    pub async fn listen_together_update(&self, mut room_state: ListenRoomState) -> Result<(), String> {
+        let guard = self.room.read().await;
+        let Some(rt) = guard.as_ref() else {
+            return Err("No active Listen Together room.".to_string());
+        };
+        let mut st = rt.state.write().await;
+        if room_state.room_name.trim().is_empty() {
+            room_state.room_name = st.room_name.clone();
+        }
+        if room_state.host_name.trim().is_empty() {
+            room_state.host_name = st.host_name.clone();
+        }
+        if room_state.listeners.is_empty() && !st.listeners.is_empty() {
+            room_state.listeners = st.listeners.clone();
+        }
+        if room_state.updated_at_ms <= 0 {
+            room_state.updated_at_ms = chrono::Utc::now().timestamp_millis();
+        }
+        *st = room_state;
+        Ok(())
+    }
+
+    pub async fn listen_together_poll_peer(
+        &self,
+        host_url: &str,
+        listener_name: Option<&str>,
+    ) -> Result<ListenRoomState, String> {
+        let trimmed = host_url.trim().trim_end_matches('/');
+        if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+            return Err("Host URL must start with http:// or https://.".to_string());
+        }
+        let parsed = url::Url::parse(trimmed)
+            .map_err(|_| format!("Invalid Listen Together host URL: {}", trimmed))?;
+        if parsed.host_str().is_none() {
+            return Err("Host URL must include a valid host.".to_string());
+        }
+
+        if let Some(name) = listener_name.map(str::trim).filter(|n| !n.is_empty()) {
+            let join_url = format!("{}/join", trimmed);
+            let _ = self
+                .client
+                .post(&join_url)
+                .timeout(Duration::from_secs(3))
+                .json(&json!({ "name": name }))
+                .send()
+                .await;
+        }
+
+        let room_url = format!("{}/room", trimmed);
+        let resp = self
+            .client
+            .get(&room_url)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .map_err(|e| format!("Failed reaching Listen Together host: {}", e))?;
+
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Listen Together host returned HTTP {}",
+                resp.status().as_u16()
+            ));
+        }
+
+        resp.json::<ListenRoomState>()
+            .await
+            .map_err(|e| format!("Invalid Listen Together room payload: {}", e))
+    }
+}
+
+fn local_lan_ip() -> String {
+    const VIRTUAL: &[&str] = &[
+        "utun", "tun", "tap", "ppp", "wg", "docker", "veth", "br-", "vmnet", "vboxnet",
+        "bridge", "awdl", "llw", "anpi", "zt",
+    ];
+    let mut found: Vec<(u8, std::net::Ipv4Addr)> = if_addrs::get_if_addrs()
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter(|i| !i.is_loopback() && !VIRTUAL.iter().any(|v| i.name.starts_with(v)))
+        .filter_map(|i| match i.ip() {
+            std::net::IpAddr::V4(v4) if !v4.is_link_local() => {
+                let rank = if v4.octets()[0] == 192 && v4.octets()[1] == 168 {
+                    0
+                } else if v4.is_private() {
+                    1
+                } else {
+                    2
+                };
+                Some((rank, v4))
+            }
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    found
+        .first()
+        .map(|(_, ip)| ip.to_string())
+        .unwrap_or_else(|| "127.0.0.1".to_string())
+}
+
+async fn handle_listen_room_conn(
+    mut stream: tokio::net::TcpStream,
+    state: Arc<RwLock<ListenRoomState>>,
+) -> Result<(), String> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 2048];
+    let mut header_end: Option<usize> = None;
+    let mut content_length: usize = 0;
+
+    loop {
+        let read_res = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut chunk)).await;
+        let n = match read_res {
+            Ok(Ok(0)) => break,
+            Ok(Ok(n)) => n,
+            _ => break,
+        };
+        buf.extend_from_slice(&chunk[..n]);
+        if header_end.is_none() {
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                let end = pos + 4;
+                header_end = Some(end);
+                let head_str = String::from_utf8_lossy(&buf[..pos]);
+                for line in head_str.lines().skip(1) {
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("content-length") {
+                            content_length = v.trim().parse::<usize>().unwrap_or(0).min(16 * 1024);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(end) = header_end {
+            if buf.len() >= end + content_length {
+                break;
+            }
+        }
+        if buf.len() >= 32 * 1024 {
+            break;
+        }
+    }
+
+    let Some(end) = header_end else {
+        return Ok(());
+    };
+    let head = String::from_utf8_lossy(&buf[..end]);
+    let mut req_parts = head.lines().next().unwrap_or("").split_whitespace();
+    let method = req_parts.next().unwrap_or("");
+    let target = req_parts.next().unwrap_or("/");
+    let path = target.split('?').next().unwrap_or("/");
+
+    let cors = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n";
+
+    if method.eq_ignore_ascii_case("OPTIONS") {
+        let resp = format!("HTTP/1.1 204 No Content\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n", cors);
+        let _ = stream.write_all(resp.as_bytes()).await;
+        let _ = stream.flush().await;
+        return Ok(());
+    }
+
+    if method.eq_ignore_ascii_case("GET") && path == "/room" {
+        let snapshot = state.read().await.clone();
+        let body = serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".to_string());
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\n{}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            cors,
+            body.len(),
+            body
+        );
+        let _ = stream.write_all(resp.as_bytes()).await;
+        let _ = stream.flush().await;
+        return Ok(());
+    }
+
+    if method.eq_ignore_ascii_case("POST") && path == "/join" {
+        let body_bytes = &buf[end..buf.len().min(end + content_length)];
+        if let Ok(payload) = serde_json::from_slice::<Value>(body_bytes) {
+            let name = payload
+                .get("name")
+                .or_else(|| payload.get("listenerName"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(48).collect::<String>());
+            if let Some(clean_name) = name {
+                let mut st = state.write().await;
+                if !st.listeners.iter().any(|l| l == &clean_name) && st.listeners.len() < 64 {
+                    st.listeners.push(clean_name);
+                }
+            }
+        }
+        let snapshot = state.read().await.clone();
+        let body = serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".to_string());
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\n{}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            cors,
+            body.len(),
+            body
+        );
+        let _ = stream.write_all(resp.as_bytes()).await;
+        let _ = stream.flush().await;
+        return Ok(());
+    }
+
+    let body = r#"{"error":"Not found"}"#;
+    let resp = format!(
+        "HTTP/1.1 404 Not Found\r\n{}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        cors,
+        body.len(),
+        body
+    );
+    let _ = stream.write_all(resp.as_bytes()).await;
+    let _ = stream.flush().await;
+    Ok(())
 }

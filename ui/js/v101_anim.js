@@ -2917,6 +2917,449 @@ void main() {
   // 7. Safe Progressive DOM Enhancement (Null-Checked Auto-Hooks)
   // ==========================================================================
 
+
+  // ==========================================================================
+  // 3B. Live Lyrics Animation Engine (LyricsAnimator + InterludeDots + LyricsBloom + Ruby)
+  // ==========================================================================
+  const _liveLyricsAnimator = new LyricsAnimator();
+  const _interludeDotsMap = new WeakMap();
+  const _livePlayback = {
+    isPlaying: false,
+    currentTime: 0,
+    lastSyncMs: 0,
+    audioEl: null,
+    rafId: 0,
+    lastFrameMs: 0,
+    boundAudios: new WeakSet(),
+    parityHooked: false
+  };
+
+  function getLiveAudioTime() {
+    const a = _livePlayback.audioEl;
+    if (a && !a.paused && Number.isFinite(a.currentTime)) {
+      return a.currentTime;
+    }
+    if (_livePlayback.isPlaying && _livePlayback.lastSyncMs > 0) {
+      return _livePlayback.currentTime + Math.max(0, (performance.now() - _livePlayback.lastSyncMs) * 0.001);
+    }
+    return _livePlayback.currentTime;
+  }
+
+  function hasCJKChars(text) {
+    return /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/.test(String(text || ""));
+  }
+
+  function enhanceLineRubyIfNeeded(lineEl) {
+    if (!lineEl || lineEl.dataset.v101RubyDone === "1") return;
+    lineEl.dataset.v101RubyDone = "1";
+
+    // 1. Explicit ruby metadata via data-ruby JSON or __ruby property
+    let rubyList = Array.isArray(lineEl.__ruby) ? lineEl.__ruby : null;
+    if (!rubyList && lineEl.dataset.ruby) {
+      try {
+        const parsed = JSON.parse(lineEl.dataset.ruby);
+        if (Array.isArray(parsed)) rubyList = parsed;
+      } catch (_) {}
+    }
+
+    const mainEl =
+      lineEl.querySelector(".lyr-main") ||
+      lineEl.querySelector(":scope > div:not(.lyr-romanized):not(.lyric-translation):not(.lyric-bg-vocal):not(.lyric-words-wrap)");
+
+    if (rubyList && rubyList.length && mainEl && !mainEl.querySelector("ruby")) {
+      enhanceRuby(mainEl, mainEl.textContent || "", rubyList);
+      return;
+    }
+
+    // 2. Inline [kanji|reading] syntax
+    if (mainEl && !mainEl.querySelector("ruby") && /\[[^\[\]|]+\|[^\[\]|]+\]/.test(mainEl.textContent || "")) {
+      enhanceRuby(mainEl, mainEl.textContent || "", null);
+      return;
+    }
+
+    // 3. Romanized sub-line alongside CJK/Kana main text -> render <ruby><rt>
+    const romEl = lineEl.querySelector(".lyr-romanized, .lyr-sub");
+    if (romEl && mainEl && !mainEl.querySelector("ruby")) {
+      const baseText = (mainEl.textContent || "").trim();
+      const rtText = (romEl.textContent || "").trim();
+      if (baseText && rtText && hasCJKChars(baseText)) {
+        mainEl.innerHTML = `<ruby class="v101-ruby">${escapeHtml(baseText)}<rt>${escapeHtml(rtText)}</rt></ruby>`;
+        romEl.classList.add("v101-ruby-promoted");
+      }
+    }
+  }
+
+  function ensureLineCharSpans(lineEl) {
+    if (!lineEl) return null;
+    if (lineEl.__v101CharCache) return lineEl.__v101CharCache;
+
+    // Skip wrapping if WebGL Karaoke canvas is actively rendering this .lyr-row
+    if (lineEl.classList.contains("gl") || lineEl.querySelector("canvas.lyr-gl")) {
+      return null;
+    }
+
+    const wordEls = Array.from(lineEl.querySelectorAll(".lyric-word, .lyr-main .w"));
+    const chars = [];
+    const wordMeta = [];
+
+    const wrapElementChars = (el, wordIdx) => {
+      if (el.querySelector("ruby")) {
+        // Keep <ruby> intact as a single animated unit so furigana stays aligned
+        el.classList.add("v101-lyric-char");
+        chars.push(el);
+        return 1;
+      }
+      const raw = el.textContent || "";
+      if (!raw.trim()) return 0;
+      const frag = document.createDocumentFragment();
+      let count = 0;
+      for (const ch of Array.from(raw)) {
+        if (/\s/.test(ch)) {
+          frag.appendChild(document.createTextNode(ch));
+        } else {
+          const sp = document.createElement("span");
+          sp.className = "v101-lyric-char";
+          sp.textContent = ch;
+          frag.appendChild(sp);
+          chars.push(sp);
+          count++;
+        }
+      }
+      el.textContent = "";
+      el.appendChild(frag);
+      return count;
+    };
+
+    if (wordEls.length > 0) {
+      wordEls.forEach((wEl, wi) => {
+        const text = (wEl.textContent || "").trim();
+        const startAttr = parseFloat(wEl.dataset.start);
+        const endAttr = parseFloat(wEl.dataset.end);
+        const cnt = wrapElementChars(wEl, wi);
+        if (cnt > 0) {
+          wordMeta.push({
+            text,
+            start: Number.isFinite(startAttr) ? startAttr : null,
+            end: Number.isFinite(endAttr) ? endAttr : null,
+            charCount: cnt
+          });
+        }
+      });
+    } else {
+      const target =
+        lineEl.querySelector(".lyr-main") ||
+        lineEl.querySelector(":scope > div:not(.lyr-romanized):not(.lyric-translation):not(.lyric-bg-vocal)");
+      if (target) {
+        const raw = (target.textContent || "").trim();
+        if (raw) {
+          const tokens = raw.split(/(\s+)/);
+          if (target.querySelector("ruby")) {
+            target.classList.add("v101-lyric-char");
+            chars.push(target);
+            wordMeta.push({ text: raw, start: null, end: null, charCount: 1 });
+          } else {
+            const frag = document.createDocumentFragment();
+            tokens.forEach((tok) => {
+              if (!tok) return;
+              if (/^\s+$/.test(tok)) {
+                frag.appendChild(document.createTextNode(tok));
+                return;
+              }
+              let cnt = 0;
+              for (const ch of Array.from(tok)) {
+                const sp = document.createElement("span");
+                sp.className = "v101-lyric-char";
+                sp.textContent = ch;
+                frag.appendChild(sp);
+                chars.push(sp);
+                cnt++;
+              }
+              if (cnt > 0) {
+                wordMeta.push({ text: tok, start: null, end: null, charCount: cnt });
+              }
+            });
+            target.textContent = "";
+            target.appendChild(frag);
+          }
+        }
+      }
+    }
+
+    const cache = { chars, wordMeta };
+    lineEl.__v101CharCache = cache;
+    return cache;
+  }
+
+  function buildTimingWordsForLine(cache, lineStart, lineEnd) {
+    const meta = cache.wordMeta;
+    if (!meta.length) return [];
+    const span = Math.max(0.6, lineEnd - lineStart);
+    const totalWeight = meta.reduce((acc, w) => acc + Math.max(1, w.charCount), 0) || 1;
+    let cursor = lineStart;
+    return meta.map((w) => {
+      const dur = (Math.max(1, w.charCount) / totalWeight) * span;
+      const start = w.start != null ? w.start : cursor;
+      const end = w.end != null ? w.end : start + Math.max(0.12, dur);
+      cursor = end;
+      return { text: w.text, start, end };
+    });
+  }
+
+  function getOrCreateInterludeEl(container, afterLineEl) {
+    let el = container.querySelector(":scope > .v101-interlude[data-v101-live-interlude]");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "v101-interlude";
+      el.setAttribute("data-v101-live-interlude", "1");
+      el.innerHTML =
+        '<span class="v101-interlude-dot"></span>' +
+        '<span class="v101-interlude-dot"></span>' +
+        '<span class="v101-interlude-dot"></span>';
+    }
+    if (afterLineEl && afterLineEl.parentNode === container) {
+      if (el.previousElementSibling !== afterLineEl) {
+        afterLineEl.insertAdjacentElement("afterend", el);
+      }
+    } else if (container.firstChild && el !== container.firstChild) {
+      container.insertBefore(el, container.firstChild);
+    }
+    return el;
+  }
+
+  function stepLiveLyricsContainer(container, nowSec, uiTimeSec, dt) {
+    if (!container || !container.isConnected) return;
+    const isLyrHost = container.classList.contains("lyr-host");
+    const lineSelector = isLyrHost ? ".lyr-row.lyr-line" : ".lyric-line";
+    const lines = Array.from(container.querySelectorAll(lineSelector));
+    if (!lines.length) return;
+
+    // Apply ruby/furigana enhancement lazily on mounted lines
+    for (let i = 0; i < lines.length; i++) {
+      enhanceLineRubyIfNeeded(lines[i]);
+    }
+
+    // Locate active line
+    let activeIdx = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (l.classList.contains("active") || l.dataset.d === "0" || l.dataset.state === "active") {
+        activeIdx = i;
+        break;
+      }
+    }
+
+    // Clear bloom on non-active lines
+    for (let i = 0; i < lines.length; i++) {
+      if (i !== activeIdx && lines[i].classList.contains("v101-lyric-bloom-active")) {
+        lines[i].classList.remove("v101-lyric-bloom-active");
+        lines[i].style.removeProperty("--v101-held-bloom");
+      }
+    }
+
+    let gapActive = false;
+    let gapProgress = 0;
+    let gapAnchorLine = null;
+
+    if (activeIdx >= 0) {
+      const activeEl = lines[activeIdx];
+      const nextEl = lines[activeIdx + 1] || null;
+      const lineStart = parseFloat(activeEl.dataset.lyricSeek);
+      const nextStart = nextEl ? parseFloat(nextEl.dataset.lyricSeek) : NaN;
+      const safeStart = Number.isFinite(lineStart) ? lineStart : Math.max(0, nowSec - 0.5);
+      const safeEnd = Number.isFinite(nextStart) && nextStart > safeStart ? nextStart : safeStart + 3.5;
+
+      // Mark line animated and run LyricsAnimator per-letter rise + held-note swell
+      activeEl.setAttribute("data-v101-animated", "1");
+      const cache = ensureLineCharSpans(activeEl);
+      let glow = 0.28;
+      if (cache && cache.chars.length > 0) {
+        const lineKey = `${container.id || "lyr"}:${activeEl.dataset.lyricIdx || activeIdx}:${safeStart.toFixed(2)}`;
+        const words = buildTimingWordsForLine(cache, safeStart, Math.min(safeEnd, safeStart + 8.0));
+        const frame = _liveLyricsAnimator.stepLine(lineKey, words, nowSec, {
+          active: true,
+          dt,
+          animate: animationsEnabled()
+        });
+        glow = Math.max(0.22, frame.glow || 0);
+        const count = Math.min(cache.chars.length, frame.cells.length);
+        for (let ci = 0; ci < count; ci++) {
+          const c = frame.cells[ci];
+          const sp = cache.chars[ci];
+          sp.style.setProperty("--v101-char-y", `${(c.yEm * 16).toFixed(2)}px`);
+          sp.style.setProperty("--v101-char-scale", c.scale.toFixed(4));
+        }
+      }
+
+      // Attach LyricsBloom soft glow to active line
+      LyricsBloom.applyCssGlow(activeEl, glow, LYRICS_CONST.REST_GLOW);
+
+      // InterludeDots check: gap >= 4.0s between current active line and next line
+      if (Number.isFinite(lineStart) && Number.isFinite(nextStart)) {
+        const totalGap = nextStart - lineStart;
+        if (InterludeDots.shouldShow(totalGap)) {
+          const vocalTail = Math.min(2.2, totalGap * 0.25);
+          const interludeStart = lineStart + vocalTail;
+          const interludeDur = nextStart - interludeStart;
+          if (interludeDur >= 2.0 && nowSec >= interludeStart && nowSec < nextStart) {
+            gapActive = true;
+            gapProgress = clamp01((nowSec - interludeStart) / Math.max(0.1, interludeDur));
+            gapAnchorLine = activeEl;
+          }
+        }
+      }
+    } else {
+      // Intro interlude before first line if first line starts >= 4.0s
+      const firstStart = parseFloat(lines[0].dataset.lyricSeek);
+      if (Number.isFinite(firstStart) && InterludeDots.shouldShow(firstStart) && nowSec >= 0.4 && nowSec < firstStart) {
+        gapActive = true;
+        gapProgress = clamp01((nowSec - 0.4) / Math.max(0.1, firstStart - 0.4));
+        gapAnchorLine = null;
+      }
+    }
+
+    // Step & apply InterludeDots
+    let dotsCtrl = _interludeDotsMap.get(container);
+    if (!dotsCtrl) {
+      dotsCtrl = new InterludeDots();
+      _interludeDotsMap.set(container, dotsCtrl);
+    }
+    const existingInterlude = container.querySelector(":scope > .v101-interlude[data-v101-live-interlude]");
+    if (gapActive || existingInterlude) {
+      const el = gapActive ? getOrCreateInterludeEl(container, gapAnchorLine) : existingInterlude;
+      const dFrame = dotsCtrl.step(gapActive, gapProgress, uiTimeSec, dt, animationsEnabled());
+      dotsCtrl.applyToDom(el, dFrame);
+      if (!gapActive && !dFrame.busy && el && el.isConnected) {
+        el.remove();
+      }
+    }
+
+    // Also enhance any native .lyr-gap inside .lyr-host with InterludeDots
+    if (isLyrHost) {
+      const activeGap = container.querySelector('.lyr-row.lyr-gap[data-d="0"]');
+      if (activeGap) {
+        let gCtrl = _interludeDotsMap.get(activeGap);
+        if (!gCtrl) {
+          gCtrl = new InterludeDots();
+          _interludeDotsMap.set(activeGap, gCtrl);
+        }
+        const gFrame = gCtrl.step(true, 0.5, uiTimeSec, dt, animationsEnabled());
+        gCtrl.applyToDom(activeGap, gFrame);
+      }
+    }
+  }
+
+  function stopLiveLyricsLoop() {
+    if (_livePlayback.rafId) {
+      cancelAnimationFrame(_livePlayback.rafId);
+      _livePlayback.rafId = 0;
+    }
+  }
+
+  function tickLiveLyrics(nowMs) {
+    _livePlayback.rafId = 0;
+    if (document.hidden || !_livePlayback.isPlaying || !animationsEnabled()) {
+      return;
+    }
+    const dt = clamp((nowMs - (_livePlayback.lastFrameMs || nowMs)) * 0.001, 0.001, 0.064);
+    _livePlayback.lastFrameMs = nowMs;
+
+    const containers = document.querySelectorAll(".synced-lyrics-scroll, .lyr-host");
+    if (containers.length > 0) {
+      const nowSec = getLiveAudioTime();
+      const uiTimeSec = nowMs * 0.001;
+      containers.forEach((c) => {
+        // Skip hidden containers (e.g. hidden full-player)
+        if (c.offsetParent === null) return;
+        stepLiveLyricsContainer(c, nowSec, uiTimeSec, dt);
+      });
+    }
+
+    if (!document.hidden && _livePlayback.isPlaying) {
+      _livePlayback.rafId = requestAnimationFrame(tickLiveLyrics);
+    }
+  }
+
+  function ensureLiveLyricsLoop() {
+    if (document.hidden || !_livePlayback.isPlaying || !animationsEnabled()) {
+      stopLiveLyricsLoop();
+      return;
+    }
+    if (!_livePlayback.rafId) {
+      _livePlayback.lastFrameMs = performance.now();
+      _livePlayback.rafId = requestAnimationFrame(tickLiveLyrics);
+    }
+  }
+
+  function bindAudioElementForLyrics(audioEl) {
+    if (!audioEl || _livePlayback.boundAudios.has(audioEl)) return;
+    _livePlayback.boundAudios.add(audioEl);
+    _livePlayback.audioEl = audioEl;
+
+    const syncFromAudio = () => {
+      _livePlayback.currentTime = Number(audioEl.currentTime) || 0;
+      _livePlayback.lastSyncMs = performance.now();
+      _livePlayback.isPlaying = !audioEl.paused && !audioEl.ended;
+      if (_livePlayback.isPlaying) ensureLiveLyricsLoop();
+      else stopLiveLyricsLoop();
+    };
+
+    audioEl.addEventListener("play", syncFromAudio);
+    audioEl.addEventListener("playing", syncFromAudio);
+    audioEl.addEventListener("pause", () => {
+      _livePlayback.isPlaying = false;
+      stopLiveLyricsLoop();
+    });
+    audioEl.addEventListener("ended", () => {
+      _livePlayback.isPlaying = false;
+      stopLiveLyricsLoop();
+    });
+    audioEl.addEventListener("timeupdate", () => {
+      _livePlayback.currentTime = Number(audioEl.currentTime) || 0;
+      _livePlayback.lastSyncMs = performance.now();
+      if (!audioEl.paused && !_livePlayback.isPlaying) {
+        _livePlayback.isPlaying = true;
+        ensureLiveLyricsLoop();
+      }
+    });
+    audioEl.addEventListener("seeked", () => {
+      _livePlayback.currentTime = Number(audioEl.currentTime) || 0;
+      _livePlayback.lastSyncMs = performance.now();
+      _liveLyricsAnimator.reset();
+    });
+    syncFromAudio();
+  }
+
+  function hookLiveLyricsSources() {
+    // 1. Bind any DOM <audio> elements
+    document.querySelectorAll("audio").forEach((a) => bindAudioElementForLyrics(a));
+
+    // 2. Hook window.MochyParity.onPlaybackState so app.js's detached MochyAudioFX engine feeds us
+    if (!_livePlayback.parityHooked && window.MochyParity && typeof window.MochyParity.onPlaybackState === "function") {
+      _livePlayback.parityHooked = true;
+      const origOnPlayback = window.MochyParity.onPlaybackState;
+      window.MochyParity.onPlaybackState = function (song, isPlaying, currentTime, duration, prefs, invokeFn) {
+        _livePlayback.currentTime = Number(currentTime) || 0;
+        _livePlayback.lastSyncMs = performance.now();
+        const playingNow = !!isPlaying;
+        if (playingNow !== _livePlayback.isPlaying) {
+          _livePlayback.isPlaying = playingNow;
+          if (playingNow) ensureLiveLyricsLoop();
+          else stopLiveLyricsLoop();
+        } else if (playingNow && !_livePlayback.rafId && !document.hidden) {
+          ensureLiveLyricsLoop();
+        }
+        return origOnPlayback.apply(this, arguments);
+      };
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopLiveLyricsLoop();
+      else if (_livePlayback.isPlaying) ensureLiveLyricsLoop();
+    });
+  }
+
   let _homeWash = null;
   let _fpWarp = null;
 
@@ -2984,8 +3427,13 @@ void main() {
       if (!el.classList.contains("v101-gacha-enhanced")) enhanceGachaReel(el);
     });
 
-    // 4. Lyrics hands-off unblur & row-stagger
-    document.querySelectorAll(".lyr-host").forEach((host) => attachLyricsHandsOff(host));
+    // 4. Lyrics hands-off unblur, row-stagger, ruby & live playback animation hook
+    document.querySelectorAll(".lyr-host, .synced-lyrics-scroll").forEach((host) => {
+      attachLyricsHandsOff(host);
+      host.querySelectorAll(".lyric-line, .lyr-row.lyr-line").forEach((l) => enhanceLineRubyIfNeeded(l));
+    });
+    hookLiveLyricsSources();
+    if (_livePlayback.isPlaying && !document.hidden) ensureLiveLyricsLoop();
 
     // 5. Declarative Crossfade Bow-Tie Canvases
     document.querySelectorAll("canvas[data-v101-transition-picture]").forEach((canvas) => {
@@ -3006,17 +3454,16 @@ void main() {
       if (target) triggerRipple(target);
     });
 
-    // Lightweight MutationObserver for lazily mounted panels (Full Player, Lyrics, Settings, Hero)
+    // Strictly debounced MutationObserver for lazily mounted panels (Full Player, Lyrics, Settings, Hero)
     const appRoot = document.getElementById("app") || document.body;
     if (appRoot && typeof MutationObserver !== "undefined") {
-      let scheduled = false;
+      let debounceTimer = null;
       const obs = new MutationObserver(() => {
-        if (scheduled) return;
-        scheduled = true;
-        requestAnimationFrame(() => {
-          scheduled = false;
+        if (debounceTimer) return;
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
           enhanceMountedDom();
-        });
+        }, 120);
       });
       obs.observe(appRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     }
@@ -3086,7 +3533,10 @@ void main() {
     // 7. Utility
     animationsEnabled,
     animatedBackgroundsEnabled,
-    enhanceMountedDom
+    enhanceMountedDom,
+    hookLiveLyricsSources,
+    ensureLiveLyricsLoop,
+    stopLiveLyricsLoop
   };
 
   if (typeof window !== "undefined") {

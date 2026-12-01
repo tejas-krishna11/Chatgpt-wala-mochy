@@ -30,7 +30,18 @@
     plus: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
     users: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5 6.5-5s6.5 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17.5 14c2.3 0 4 1.2 4 3.5"/></svg>`,
     winMax: `<svg viewBox="0 0 16 16" width="15" height="15"><rect x="3.3" y="3.3" width="9.4" height="9.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`,
-    winRestore: `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="5.1" width="8.1" height="8.1" rx="1.1"/><path d="M5.2 5.1V3.9a1.1 1.1 0 0 1 1.1-1.1h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1h-1.2"/></svg>`
+    winRestore: `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="5.1" width="8.1" height="8.1" rx="1.1"/><path d="M5.2 5.1V3.9a1.1 1.1 0 0 1 1.1-1.1h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1h-1.2"/></svg>`,
+    pin: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1h.5a1 1 0 0 0 0-2h-9a1 1 0 0 0 0 2H8a1 1 0 0 1 1 1z"/></svg>`,
+    miniPlayer: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="11" y="11" width="8" height="6" rx="1.2" fill="currentColor" stroke="none"/></svg>`,
+    exitMini: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`,
+    prev: `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>`,
+    play: `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>`,
+    pause: `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="5" width="4.5" height="14" rx="1.2"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2"/></svg>`,
+    next: `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>`,
+    upload: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m0 0l-4 4m4-4l4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+    exportFile: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+    copy: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+    headphones: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>`
   };
 
   // Captured hooks from app.js / settings.js / remote.js / shelves.js
@@ -39,6 +50,7 @@
     remotePlayer: null,
     shelvesDeps: null,
     currentSong: null,
+    currentLyrics: null,
     lastCtxSong: null
   };
 
@@ -47,6 +59,7 @@
     return {
       playback: {
         autoplay: true,
+        sponsorBlock: true,
         transitionMode: "gapless", // "gapless" | "crossfade"
         crossfadeSec: 4,
         skipTimeoutSec: 8
@@ -350,6 +363,25 @@
     );
   }
 
+  async function switchProfileAndRelaunch(id, currentActiveId) {
+    if (id === currentActiveId) {
+      return setActiveProfile(id);
+    }
+    const inv = window.__TAURI__?.core?.invoke;
+    if (typeof inv === "function") {
+      try {
+        await inv("profiles_switch_and_relaunch", { id });
+        return;
+      } catch (_) {
+        // Fallback if backend command unavailable
+      }
+    }
+    await setActiveProfile(id);
+    try {
+      location.reload();
+    } catch (_) {}
+  }
+
   async function setProfilePasscode(id, passcode) {
     return safeInvoke(
       "profiles_set_passcode",
@@ -601,15 +633,15 @@
               mode: "verify",
               onCancel: renderGrid,
               onSuccess: async () => {
-                await setActiveProfile(prof.id);
                 overlay.remove();
                 showToast(`Switched to ${prof.name}`);
+                await switchProfileAndRelaunch(prof.id, data.activeId);
               }
             });
           } else {
-            await setActiveProfile(prof.id);
             overlay.remove();
             showToast(`Listening as ${prof.name}`);
+            await switchProfileAndRelaunch(prof.id, data.activeId);
           }
         };
       });
@@ -721,17 +753,17 @@
               mode: "verify",
               onCancel: renderModal,
               onSuccess: async () => {
-                await setActiveProfile(prof.id);
+                showToast(`Switching to ${prof.name}…`);
+                await switchProfileAndRelaunch(prof.id, data.activeId);
                 data = await fetchProfiles();
-                showToast(`Switched to ${prof.name}`);
                 renderModal();
                 onUpdated?.();
               }
             });
           } else {
-            await setActiveProfile(prof.id);
+            showToast(`Switching to ${prof.name}…`);
+            await switchProfileAndRelaunch(prof.id, data.activeId);
             data = await fetchProfiles();
-            showToast(`Switched to ${prof.name}`);
             renderModal();
             onUpdated?.();
           }
@@ -879,6 +911,148 @@
     document.getElementById("v101-lyrics-popover")?.remove();
   }
 
+  function formatLrcTimestamp(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    const mins = Math.floor(s / 60);
+    const rem = s - mins * 60;
+    const whole = Math.floor(rem);
+    const cs = Math.floor((rem - whole) * 100);
+    return `${String(mins).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+  }
+
+  function parseLrcFallback(lrcText, providerName = "Imported LRC") {
+    const lines = [];
+    let synced = false;
+    for (const rawLine of String(lrcText || "").split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      const matches = [...trimmed.matchAll(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+      if (matches.length) {
+        synced = true;
+        const text = trimmed.replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, "").trim();
+        for (const m of matches) {
+          const mins = parseInt(m[1], 10) || 0;
+          const secs = parseInt(m[2], 10) || 0;
+          const fracStr = m[3] || "0";
+          const frac = parseInt(fracStr, 10) / Math.pow(10, fracStr.length);
+          lines.push({ time: mins * 60 + secs + frac, text, words: [] });
+        }
+      } else if (!/^\[[a-zA-Z]+:.*\]$/.test(trimmed)) {
+        lines.push({ time: 0, text: trimmed, words: [] });
+      }
+    }
+    if (synced) lines.sort((a, b) => a.time - b.time);
+    return {
+      lines,
+      isSynced: synced,
+      syncLabel: synced ? "Line" : "Plain",
+      providerName
+    };
+  }
+
+  function serializeActiveLyricsToLrc(song) {
+    const lyr = bridge.currentLyrics || bridge.settingsCtx?.state?.currentLyrics;
+    const header = [];
+    if (song?.title) header.push(`[ti:${song.title}]`);
+    const artist = artistLabel(song);
+    if (artist) header.push(`[ar:${artist}]`);
+
+    if (lyr && Array.isArray(lyr.lines) && lyr.lines.length) {
+      const body = lyr.lines.map((l) => {
+        const text = l.text || (Array.isArray(l.words) ? l.words.map((w) => w.text + (w.spaceAfter ? " " : "")).join("").trim() : "");
+        return lyr.isSynced ? `[${formatLrcTimestamp(l.time)}]${text}` : text;
+      });
+      return [...header, ...body].join("\n");
+    }
+
+    // Fallback: scrape currently mounted lyrics DOM
+    const lineEls = document.querySelectorAll(".synced-lyrics-scroll .lyric-line");
+    if (lineEls.length) {
+      const body = Array.from(lineEls).map((el) => {
+        const t = parseFloat(el.dataset.lyricSeek);
+        const text = (el.querySelector(".lyric-words-wrap")?.textContent || el.firstElementChild?.textContent || el.textContent || "").trim();
+        return Number.isFinite(t) ? `[${formatLrcTimestamp(t)}]${text}` : text;
+      });
+      return [...header, ...body].join("\n");
+    }
+    return "";
+  }
+
+  function applyLiveLyricsUpdate(song, lyricsObj) {
+    bridge.currentLyrics = lyricsObj || null;
+    if (bridge.settingsCtx?.state) {
+      bridge.settingsCtx.state.currentLyrics = lyricsObj || null;
+      try {
+        bridge.settingsCtx.applyAllEffects?.();
+      } catch (_) {}
+    }
+
+    // Directly re-render mounted lyrics containers so the switch is immediate even before Settings is opened
+    const renderIntoHost = (hostEl, fullSize) => {
+      if (!hostEl) return;
+      if (!lyricsObj || !Array.isArray(lyricsObj.lines) || !lyricsObj.lines.length) return;
+      let scrollEl = hostEl.querySelector(".synced-lyrics-scroll");
+      if (!scrollEl) {
+        const emptyEl = hostEl.querySelector(".lyrics-empty");
+        if (!emptyEl) return;
+        scrollEl = document.createElement("div");
+        scrollEl.className = "synced-lyrics-scroll";
+        emptyEl.replaceWith(scrollEl);
+      }
+
+      const linesHtml = lyricsObj.lines
+        .map((line, idx) => {
+          const alignClass = line.isOppositeVoice ? "align-right" : line.isGroupVoice ? "align-center" : "";
+          const wordsHtml =
+            line.words && line.words.length
+              ? `<div class="lyric-words-wrap">${line.words
+                  .map((w) => `<span class="lyric-word unsung">${esc(w.text)}${w.spaceAfter ? " " : ""}</span>`)
+                  .join("")}</div>`
+              : `<div>${esc(line.text || "")}</div>`;
+          return `
+            <div class="lyric-line ${fullSize ? "full-size" : ""} ${alignClass}" data-lyric-seek="${Number(line.time) || 0}" data-lyric-idx="${idx}">
+              ${wordsHtml}
+              ${line._romanized ? `<div class="lyr-romanized">${esc(line._romanized)}</div>` : ""}
+              ${line.subLine ? `<div class="lyric-translation">${esc(line.subLine)}</div>` : ""}
+              ${line.backing?.text ? `<div class="lyric-bg-vocal">(${esc(line.backing.text)})</div>` : ""}
+            </div>
+          `;
+        })
+        .join("");
+
+      const provName = (lyricsObj.providerName || "").trim();
+      const footerHtml =
+        provName && provName !== "Unknown"
+          ? `<div class="lyrics-source-footer"><span class="lyrics-source-text"><b>Source</b> ${esc(provName)}</span></div>`
+          : "";
+
+      scrollEl.innerHTML = linesHtml + footerHtml;
+      scrollEl._lyrLines = lyricsObj.lines;
+      scrollEl._lyrEls = scrollEl.querySelectorAll(".lyric-line");
+      scrollEl._lyrActive = -2;
+
+      scrollEl.querySelectorAll(".lyric-line[data-lyric-seek]").forEach((lineEl) => {
+        lineEl.onclick = () => {
+          const t = parseFloat(lineEl.dataset.lyricSeek);
+          if (Number.isFinite(t) && bridge.remotePlayer?.seek) {
+            bridge.remotePlayer.seek(t);
+          }
+        };
+      });
+    };
+
+    renderIntoHost(document.getElementById("right-pane"), false);
+    const fp = document.getElementById("full-player");
+    if (fp && !fp.classList.contains("hidden")) {
+      renderIntoHost(fp.querySelector(".fp-right-column") || fp, true);
+    }
+
+    try {
+      window.dispatchEvent(new CustomEvent("mochy:lyrics-updated", { detail: { songId: song?.id, lyrics: lyricsObj } }));
+    } catch (_) {}
+    window.MochyV101Anim?.enhanceMountedDom?.();
+  }
+
   async function openLyricsSourcePopover(anchorEl) {
     closeLyricsPopover();
     const song = getCurrentSong();
@@ -894,8 +1068,10 @@
     document.body.appendChild(pop);
 
     const activeChoice = getSelectedLyricsProvider(song?.id);
+    let currentProviders = [];
 
     function renderProviders(providers) {
+      currentProviders = providers || [];
       pop.innerHTML = `
         <div class="v101-lyrics-pop-head">
           <span>Lyrics Source</span>
@@ -906,13 +1082,17 @@
             <span><strong>Automatic</strong></span>
             <span class="v101-pill-tag purple">Auto</span>
           </button>
-          ${providers
-            .map((p) => {
-              const b = badgeMetaForProvider(p.kind || p.status || p.syncType);
-              const isSel = activeChoice === (p.id || p.providerId || p.name);
+          ${currentProviders
+            .map((p, idx) => {
+              const syncVal = p.syncLabel || p.sync || p.kind || p.status || p.syncType || (p.available === false ? "none" : "");
+              const b = badgeMetaForProvider(syncVal);
+              const pid = p.provider || p.id || p.providerId || p.providerName || p.name;
+              const pname = p.providerName || p.name || pid;
+              const isSel = activeChoice === pid;
+              const disabled = p.available === false && !p.candidate && syncVal !== "loading";
               return `
-                <button class="v101-lyrics-prov-tile ${isSel ? "selected" : ""}" data-lp-id="${esc(p.id || p.providerId || p.name)}">
-                  <span>${esc(p.name || p.providerName || p.id)}</span>
+                <button class="v101-lyrics-prov-tile ${isSel ? "selected" : ""}" data-lp-id="${esc(pid)}" data-lp-idx="${idx}" ${disabled ? 'style="opacity:0.55;"' : ""}>
+                  <span>${esc(pname)}</span>
                   <span class="v101-pill-tag ${b.cls}">${esc(b.label)}</span>
                 </button>
               `;
@@ -920,7 +1100,12 @@
             .join("")}
         </div>
         <div class="v101-lyrics-pop-foot">
-          <button class="v101-btn sm" id="v101-lp-order-btn">Source order…</button>
+          <div class="v101-lyrics-pop-foot-group">
+            <input type="file" id="v101-lp-import-input" accept=".lrc,.txt,text/plain" style="display:none;" />
+            <button class="v101-btn sm" id="v101-lp-import-btn" title="Import .lrc lyrics file">${SVG.upload}<span>Import .lrc</span></button>
+            <button class="v101-btn sm" id="v101-lp-export-btn" title="Export active lyrics as .lrc">${SVG.exportFile}<span>Export .lrc</span></button>
+          </div>
+          <button class="v101-btn sm" id="v101-lp-order-btn">Order…</button>
         </div>
       `;
 
@@ -935,15 +1120,112 @@
         }
       };
 
+      // Import .lrc button
+      const importInput = pop.querySelector("#v101-lp-import-input");
+      const importBtn = pop.querySelector("#v101-lp-import-btn");
+      if (importBtn && importInput) {
+        importBtn.onclick = () => {
+          if (!song?.id) {
+            showToast("Play a song first to import .lrc lyrics");
+            return;
+          }
+          importInput.click();
+        };
+        importInput.onchange = async () => {
+          const file = importInput.files?.[0];
+          if (!file || !song?.id) return;
+          try {
+            const lrcText = await file.text();
+            const imported = await safeInvoke(
+              "lyrics_import_lrc",
+              { songId: song.id, lrcText, fileName: file.name },
+              () => parseLrcFallback(lrcText, file.name)
+            );
+            if (imported) {
+              setSelectedLyricsProvider(song.id, "Imported");
+              updateLyricsChipsLabel();
+              applyLiveLyricsUpdate(song, imported);
+              showToast(`Imported lyrics from ${file.name}`);
+            }
+          } catch (err) {
+            showToast(`Import failed: ${err}`);
+          } finally {
+            closeLyricsPopover();
+          }
+        };
+      }
+
+      // Export .lrc button
+      const exportBtn = pop.querySelector("#v101-lp-export-btn");
+      if (exportBtn) {
+        exportBtn.onclick = async () => {
+          if (!song) {
+            showToast("No active track to export");
+            return;
+          }
+          const lrcText = serializeActiveLyricsToLrc(song);
+          if (!lrcText.trim()) {
+            showToast("No lyrics available to export");
+            return;
+          }
+          const title = song.title || "Lyrics";
+          const artist = artistLabel(song) || "Unknown";
+          try {
+            const savedPath = await safeInvoke(
+              "lyrics_export_lrc",
+              { title, artist, lrcText },
+              () => {
+                const blob = new Blob([lrcText], { type: "text/plain;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${artist} - ${title}.lrc`.replace(/[\\/:*?"<>|]/g, "_");
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                return a.download;
+              }
+            );
+            showToast(savedPath ? `Exported ${savedPath}` : "Exported .lrc lyrics");
+          } catch (err) {
+            showToast(`Export failed: ${err}`);
+          }
+          closeLyricsPopover();
+        };
+      }
+
       pop.querySelectorAll("[data-lp-id]").forEach((btn) => {
         btn.onclick = async () => {
           const pid = btn.dataset.lpId;
+          const idx = btn.dataset.lpIdx !== undefined ? Number(btn.dataset.lpIdx) : -1;
+          const provItem = idx >= 0 ? currentProviders[idx] : null;
           if (song?.id) setSelectedLyricsProvider(song.id, pid);
           closeLyricsPopover();
           updateLyricsChipsLabel();
-          showToast(pid === "auto" ? "Lyrics source set to Automatic" : `Switched lyrics source to ${pid}`);
-          if (song) {
-            await safeInvoke("lyrics_get", { songId: song.id, providerId: pid === "auto" ? null : pid }, () => null);
+
+          if (!song?.id) {
+            showToast(pid === "auto" ? "Lyrics source set to Automatic" : `Switched lyrics source to ${pid}`);
+            return;
+          }
+
+          if (pid === "auto") {
+            showToast("Lyrics source set to Automatic");
+            await safeInvoke("lyrics_forget", { videoId: song.id }, () => null);
+            const outcome = await safeInvoke(
+              "lyrics_get",
+              { song, duration: song.duration ? Math.round(song.duration) : null, lyricsBrowseId: null },
+              () => null
+            );
+            if (outcome?.best) applyLiveLyricsUpdate(song, outcome.best);
+            return;
+          }
+
+          const chosenLyrics = provItem?.candidate?.lyrics || provItem?.lyrics || null;
+          if (chosenLyrics) {
+            await safeInvoke("lyrics_choose", { videoId: song.id, lyrics: chosenLyrics }, () => null);
+            applyLiveLyricsUpdate(song, chosenLyrics);
+            showToast(`Switched lyrics to ${provItem.providerName || provItem.name || pid}`);
+          } else {
+            showToast(`No lyrics candidate available from ${provItem?.providerName || pid}`);
           }
         };
       });
@@ -960,22 +1242,22 @@
     };
     setTimeout(() => document.addEventListener("pointerdown", onOutside, true), 0);
 
-    // Scan live providers via backend command
-    const scanned = await safeInvoke(
-      "lyrics_scan_providers",
-      {
-        songId: song?.id || "",
-        title: song?.title || "",
-        artist: artistLabel(song),
-        album: song?.album?.name || song?.album || "",
-        duration: song?.duration || 0
-      },
-      () =>
-        DEFAULT_LYRICS_PROVIDERS.map((p, idx) => ({
-          ...p,
-          status: idx === 0 ? "word" : idx < 3 ? "line" : idx < 5 ? "plain" : "none"
-        }))
-    );
+    // Scan live providers via backend command (matches Rust lyrics_scan_providers signature)
+    const scanned = song
+      ? await safeInvoke(
+          "lyrics_scan_providers",
+          {
+            song,
+            duration: song.duration ? Math.round(song.duration) : null,
+            lyricsBrowseId: null
+          },
+          () =>
+            DEFAULT_LYRICS_PROVIDERS.map((p, idx) => ({
+              ...p,
+              status: idx === 0 ? "word" : idx < 3 ? "line" : idx < 5 ? "plain" : "none"
+            }))
+        )
+      : DEFAULT_LYRICS_PROVIDERS.map((p) => ({ ...p, status: "none" }));
 
     if (document.body.contains(pop)) {
       const list = Array.isArray(scanned) ? scanned : scanned?.providers || DEFAULT_LYRICS_PROVIDERS;
@@ -1408,10 +1690,150 @@
   }
 
   // ==========================================================================
-  // 5. Custom Window Controls Polish
+  // 5. Custom Window Controls Polish + Pin (Always on Top) & Mini Player
   // ==========================================================================
+  let isAlwaysOnTop = false;
+  let isMiniPlayer = false;
+  let miniSyncTimer = null;
+
+  function formatMiniTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function ensureMiniPlayerStrip() {
+    let strip = document.getElementById("v101-mini-strip");
+    if (strip) return strip;
+    strip = document.createElement("div");
+    strip.id = "v101-mini-strip";
+    strip.innerHTML = `
+      <div class="v101-mini-row" data-tauri-drag-region>
+        <div class="v101-mini-cover" id="v101-mini-cover" data-tauri-drag-region>♪</div>
+        <div class="v101-mini-meta" data-tauri-drag-region>
+          <div class="v101-mini-title" id="v101-mini-title" data-tauri-drag-region>Not Playing</div>
+          <div class="v101-mini-artist" id="v101-mini-artist" data-tauri-drag-region>Mochy Desktop</div>
+        </div>
+        <div class="v101-mini-controls">
+          <button class="v101-mini-btn" id="v101-mini-prev" title="Previous">${SVG.prev}</button>
+          <button class="v101-mini-btn play" id="v101-mini-play" title="Play / Pause">${SVG.play}</button>
+          <button class="v101-mini-btn" id="v101-mini-next" title="Next">${SVG.next}</button>
+          <button class="v101-mini-btn" id="v101-mini-pin" title="Always on Top">${SVG.pin}</button>
+          <button class="v101-mini-btn" id="v101-mini-exit" title="Exit Mini Player">${SVG.exitMini}</button>
+        </div>
+      </div>
+      <div class="v101-mini-seek-wrap">
+        <span class="v101-mini-time" id="v101-mini-cur">0:00</span>
+        <div class="v101-mini-seek" id="v101-mini-seek"><div class="v101-mini-seek-fill" id="v101-mini-seek-fill"></div></div>
+        <span class="v101-mini-time end" id="v101-mini-dur">0:00</span>
+      </div>
+    `;
+    document.body.appendChild(strip);
+
+    strip.querySelector("#v101-mini-prev").onclick = () => bridge.remotePlayer?.previous?.();
+    strip.querySelector("#v101-mini-play").onclick = () => {
+      bridge.remotePlayer?.toggle?.();
+      setTimeout(syncMiniPlayerStrip, 80);
+    };
+    strip.querySelector("#v101-mini-next").onclick = () => bridge.remotePlayer?.next?.();
+    strip.querySelector("#v101-mini-pin").onclick = () => toggleAlwaysOnTop();
+    strip.querySelector("#v101-mini-exit").onclick = () => toggleMiniPlayer(false);
+    strip.querySelector("#v101-mini-seek").onclick = (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const snap = bridge.remotePlayer?.snapshot?.() || {};
+      const dur = Number(snap.duration || getCurrentSong()?.duration || 0);
+      if (dur > 0) {
+        bridge.remotePlayer?.seek?.(frac * dur);
+        syncMiniPlayerStrip();
+      }
+    };
+    return strip;
+  }
+
+  function syncMiniPlayerStrip() {
+    if (!isMiniPlayer) return;
+    const strip = ensureMiniPlayerStrip();
+    const snap = bridge.remotePlayer?.snapshot?.() || {};
+    const song = snap.song || getCurrentSong();
+    const playing = !!(snap.playing ?? bridge.remotePlayer?.isPlaying?.());
+    const pos = Number(snap.position ?? 0);
+    const dur = Number(snap.duration ?? song?.duration ?? 0);
+
+    const covEl = strip.querySelector("#v101-mini-cover");
+    const cov = coverUrl(song);
+    if (covEl && covEl.dataset.cov !== cov) {
+      covEl.dataset.cov = cov || "";
+      covEl.innerHTML = cov ? `<img src="${esc(cov)}" alt="" />` : "♪";
+    }
+    const tEl = strip.querySelector("#v101-mini-title");
+    const aEl = strip.querySelector("#v101-mini-artist");
+    if (tEl) tEl.textContent = song?.title || "Not Playing";
+    if (aEl) aEl.textContent = artistLabel(song) || "Mochy Desktop";
+
+    const playBtn = strip.querySelector("#v101-mini-play");
+    if (playBtn) playBtn.innerHTML = playing ? SVG.pause : SVG.play;
+
+    const pinBtn = strip.querySelector("#v101-mini-pin");
+    if (pinBtn) pinBtn.classList.toggle("active", isAlwaysOnTop);
+
+    const curEl = strip.querySelector("#v101-mini-cur");
+    const durEl = strip.querySelector("#v101-mini-dur");
+    const fillEl = strip.querySelector("#v101-mini-seek-fill");
+    if (curEl) curEl.textContent = formatMiniTime(pos);
+    if (durEl) durEl.textContent = formatMiniTime(dur);
+    if (fillEl) fillEl.style.width = `${dur > 0 ? Math.min(100, Math.max(0, (pos / dur) * 100)).toFixed(2) : 0}%`;
+  }
+
+  async function toggleAlwaysOnTop(forceVal = null) {
+    const next = typeof forceVal === "boolean" ? forceVal : !isAlwaysOnTop;
+    isAlwaysOnTop = next;
+    await safeInvoke("window_set_always_on_top", { alwaysOnTop: next }, () => null);
+    document.getElementById("v101-win-pin")?.classList.toggle("active", next);
+    document.getElementById("v101-mini-pin")?.classList.toggle("active", next);
+    showToast(next ? "Pinned always on top" : "Unpinned window");
+  }
+
+  async function toggleMiniPlayer(forceVal = null) {
+    const next = typeof forceVal === "boolean" ? forceVal : !isMiniPlayer;
+    isMiniPlayer = next;
+    await safeInvoke("window_set_mini_mode", { mini: next }, () => null);
+    document.body.classList.toggle("v101-mini-player", next);
+    document.getElementById("v101-win-mini")?.classList.toggle("active", next);
+    if (next) {
+      ensureMiniPlayerStrip();
+      syncMiniPlayerStrip();
+      clearInterval(miniSyncTimer);
+      miniSyncTimer = setInterval(syncMiniPlayerStrip, 500);
+    } else {
+      clearInterval(miniSyncTimer);
+      miniSyncTimer = null;
+    }
+  }
+
   function initWindowControlsPolish() {
+    const minBtn = document.getElementById("win-min");
     const maxBtn = document.getElementById("win-max");
+    const winControls = document.getElementById("win-linux-controls");
+
+    if (winControls && minBtn && !document.getElementById("v101-win-pin")) {
+      const pinBtn = document.createElement("button");
+      pinBtn.id = "v101-win-pin";
+      pinBtn.className = "v101-win-extra";
+      pinBtn.title = "Always on Top";
+      pinBtn.innerHTML = SVG.pin;
+      pinBtn.onclick = () => toggleAlwaysOnTop();
+
+      const miniBtn = document.createElement("button");
+      miniBtn.id = "v101-win-mini";
+      miniBtn.className = "v101-win-extra";
+      miniBtn.title = "Mini Player";
+      miniBtn.innerHTML = SVG.miniPlayer;
+      miniBtn.onclick = () => toggleMiniPlayer();
+
+      winControls.insertBefore(pinBtn, minBtn);
+      winControls.insertBefore(miniBtn, minBtn);
+    }
+
     if (!maxBtn) return;
 
     const appWin = window.__TAURI__?.window?.getCurrentWindow?.();
@@ -1433,6 +1855,425 @@
     if (window.__TAURI__?.event?.listen) {
       window.__TAURI__.event.listen("tauri://resize", () => syncMaxIcon()).catch(() => {});
     }
+  }
+
+  // ==========================================================================
+  // 5B. SponsorBlock Auto-Skipper
+  // ==========================================================================
+  const sponsorBlockState = {
+    videoId: null,
+    segments: [],
+    skippedKeys: new Set(),
+    fetchingFor: null,
+    boundAudios: new WeakSet()
+  };
+
+  async function loadSponsorBlockForSong(song) {
+    if (!v101Prefs.playback.sponsorBlock || !song?.id || song.source === "local") {
+      sponsorBlockState.videoId = song?.id || null;
+      sponsorBlockState.segments = [];
+      sponsorBlockState.skippedKeys = new Set();
+      return;
+    }
+    if (sponsorBlockState.videoId === song.id && (sponsorBlockState.segments.length > 0 || sponsorBlockState.fetchingFor === song.id)) {
+      return;
+    }
+    sponsorBlockState.videoId = song.id;
+    sponsorBlockState.segments = [];
+    sponsorBlockState.skippedKeys = new Set();
+    sponsorBlockState.fetchingFor = song.id;
+    try {
+      const segs = await safeInvoke("sponsorblock_segments", { videoId: song.id }, () => []);
+      if (sponsorBlockState.videoId === song.id && Array.isArray(segs)) {
+        sponsorBlockState.segments = segs.filter(
+          (s) => s && typeof s.start === "number" && typeof s.end === "number" && s.end > s.start
+        );
+      }
+    } catch (_) {
+    } finally {
+      if (sponsorBlockState.fetchingFor === song.id) sponsorBlockState.fetchingFor = null;
+    }
+  }
+
+  function checkSponsorBlockAtTime(currentTime, audioEl = null) {
+    if (!v101Prefs.playback.sponsorBlock || !sponsorBlockState.segments.length) return;
+    if (!Number.isFinite(currentTime)) return;
+    for (const seg of sponsorBlockState.segments) {
+      const key = seg.uuid || `${seg.start.toFixed(2)}-${seg.end.toFixed(2)}`;
+      if (sponsorBlockState.skippedKeys.has(key)) continue;
+      if (currentTime >= seg.start && currentTime < seg.end - 0.35) {
+        sponsorBlockState.skippedKeys.add(key);
+        if (audioEl && typeof audioEl.currentTime === "number") {
+          audioEl.currentTime = seg.end;
+        } else if (bridge.remotePlayer?.seek) {
+          bridge.remotePlayer.seek(seg.end);
+        } else if (bridge.settingsCtx?.audio) {
+          bridge.settingsCtx.audio.currentTime = seg.end;
+        }
+        showToast("Skipped non-music segment (SponsorBlock)");
+        break;
+      }
+    }
+  }
+
+  function bindDomAudiosForSponsorBlock() {
+    document.querySelectorAll("audio").forEach((a) => {
+      if (sponsorBlockState.boundAudios.has(a)) return;
+      sponsorBlockState.boundAudios.add(a);
+      a.addEventListener("loadedmetadata", () => loadSponsorBlockForSong(getCurrentSong()));
+      a.addEventListener("timeupdate", () => checkSponsorBlockAtTime(a.currentTime, a));
+    });
+  }
+
+  // ==========================================================================
+  // 5C. Listen Together (Synced Room UI)
+  // ==========================================================================
+  const listenTogether = {
+    mode: "idle", // "idle" | "host" | "peer"
+    roomName: "",
+    hostName: "",
+    shareUrl: "",
+    listenerCount: 0,
+    hostUrl: "",
+    listenerName: "",
+    lastSyncedSongId: null,
+    timer: null
+  };
+
+  function buildLocalRoomState() {
+    const snap = bridge.remotePlayer?.snapshot?.() || {};
+    const song = snap.song || getCurrentSong();
+    const audioDom = document.querySelector("audio");
+    const pos = Number(snap.position ?? audioDom?.currentTime ?? 0);
+    const dur = Number(snap.duration ?? song?.duration ?? audioDom?.duration ?? 0);
+    const playing = !!(snap.playing ?? bridge.remotePlayer?.isPlaying?.() ?? (audioDom ? !audioDom.paused : false));
+    return {
+      roomName: listenTogether.roomName || "Mochy Room",
+      hostName: listenTogether.hostName || "Host",
+      songId: song?.id || null,
+      songTitle: song?.title || "",
+      songArtist: artistLabel(song) || "",
+      songThumbnail: coverUrl(song) || "",
+      song: song || null,
+      position: pos,
+      duration: dur,
+      isPlaying: playing,
+      updatedAtMs: Date.now()
+    };
+  }
+
+  function syncListenTogetherPill() {
+    let pill = document.getElementById("v101-lt-live-pill");
+    if (listenTogether.mode === "idle") {
+      pill?.remove();
+      return;
+    }
+    if (!pill) {
+      pill = document.createElement("button");
+      pill.id = "v101-lt-live-pill";
+      pill.className = "v101-lt-live-pill";
+      pill.onclick = () => openListenTogetherModal();
+      document.body.appendChild(pill);
+    }
+    if (listenTogether.mode === "host") {
+      const cnt = listenTogether.listenerCount || 0;
+      pill.innerHTML = `<span class="v101-status-dot online"></span><span>Hosting "${esc(listenTogether.roomName)}" • ${cnt} ${cnt === 1 ? "listener" : "listeners"}</span>`;
+    } else {
+      pill.innerHTML = `<span class="v101-status-dot online"></span><span>Synced Room • Live</span>`;
+    }
+  }
+
+  async function stopListenTogether() {
+    clearInterval(listenTogether.timer);
+    listenTogether.timer = null;
+    if (listenTogether.mode === "host") {
+      await safeInvoke("listen_together_stop", {}, () => null);
+    }
+    listenTogether.mode = "idle";
+    listenTogether.shareUrl = "";
+    listenTogether.listenerCount = 0;
+    listenTogether.lastSyncedSongId = null;
+    syncListenTogetherPill();
+    showToast("Disconnected from Listen Together");
+  }
+
+  async function startHostingRoom(roomName, hostName) {
+    clearInterval(listenTogether.timer);
+    const cleanRoom = String(roomName || "Mochy Room").trim() || "Mochy Room";
+    const cleanHost = String(hostName || "Host").trim() || undefined;
+    const status = await safeInvoke(
+      "listen_together_start_host",
+      { roomName: cleanRoom, hostName: cleanHost },
+      () => ({
+        hosting: true,
+        roomName: cleanRoom,
+        shareUrl: `http://127.0.0.1:47892`,
+        listenerCount: 1
+      })
+    );
+    listenTogether.mode = "host";
+    listenTogether.roomName = status?.roomName || status?.room_name || cleanRoom;
+    listenTogether.hostName = cleanHost || "Host";
+    listenTogether.shareUrl =
+      status?.shareUrl || status?.share_url || status?.url || status?.hostUrl || (status?.port ? `http://127.0.0.1:${status.port}` : "http://127.0.0.1:47892");
+    listenTogether.listenerCount = Number(status?.listenerCount ?? status?.listener_count ?? status?.listeners?.length ?? 0);
+    syncListenTogetherPill();
+
+    const broadcast = async () => {
+      if (listenTogether.mode !== "host") return;
+      await safeInvoke("listen_together_update", { roomState: buildLocalRoomState() }, () => null);
+      const st = await safeInvoke("listen_together_status", {}, () => null);
+      if (st) {
+        listenTogether.listenerCount = Number(st.listenerCount ?? st.listener_count ?? st.listeners?.length ?? listenTogether.listenerCount);
+        syncListenTogetherPill();
+        const cntEl = document.getElementById("v101-lt-listener-count");
+        if (cntEl) cntEl.textContent = `${listenTogether.listenerCount} ${listenTogether.listenerCount === 1 ? "listener" : "listeners"}`;
+      }
+    };
+    broadcast();
+    listenTogether.timer = setInterval(broadcast, 2000);
+    showToast(`Hosting "${listenTogether.roomName}"`);
+  }
+
+  async function applyPeerRoomState(remote) {
+    if (!remote) return;
+    const remoteSong = remote.song || (remote.songId || remote.song_id
+      ? {
+          id: remote.songId || remote.song_id,
+          title: remote.songTitle || remote.song_title || "Synced Track",
+          artists: remote.songArtist || remote.song_artist ? [{ name: remote.songArtist || remote.song_artist }] : [],
+          thumbnail: remote.songThumbnail || remote.song_thumbnail || ""
+        }
+      : null);
+    const remoteSongId = remoteSong?.id || null;
+    const remotePos = Number(remote.position ?? remote.positionSecs ?? remote.position_secs ?? 0);
+    const remotePlaying = !!(remote.isPlaying ?? remote.is_playing ?? remote.playing);
+
+    const snap = bridge.remotePlayer?.snapshot?.() || {};
+    const localSongId = snap.song?.id || getCurrentSong()?.id || null;
+    const localPos = Number(snap.position ?? 0);
+    const localPlaying = !!(snap.playing ?? bridge.remotePlayer?.isPlaying?.());
+
+    if (remoteSongId && remoteSongId !== localSongId && remoteSongId !== listenTogether.lastSyncedSongId) {
+      listenTogether.lastSyncedSongId = remoteSongId;
+      if (bridge.remotePlayer?.playQueue) {
+        await bridge.remotePlayer.playQueue([remoteSong], 0, remotePos);
+      }
+    } else if (remoteSongId && Math.abs(localPos - remotePos) > 2.0) {
+      bridge.remotePlayer?.seek?.(remotePos);
+    }
+
+    if (remoteSongId) {
+      if (!remotePlaying && localPlaying) {
+        bridge.remotePlayer?.pause?.();
+      } else if (remotePlaying && !localPlaying) {
+        bridge.remotePlayer?.toggle?.();
+      }
+    }
+  }
+
+  async function joinPeerRoom(hostUrl, listenerName) {
+    clearInterval(listenTogether.timer);
+    const cleanUrl = String(hostUrl || "").trim();
+    if (!cleanUrl) {
+      showToast("Enter a host room URL first");
+      return false;
+    }
+    const cleanName = String(listenerName || "Listener").trim() || undefined;
+    listenTogether.mode = "peer";
+    listenTogether.hostUrl = cleanUrl;
+    listenTogether.listenerName = cleanName || "Listener";
+    listenTogether.lastSyncedSongId = null;
+    syncListenTogetherPill();
+
+    const poll = async () => {
+      if (listenTogether.mode !== "peer") return;
+      try {
+        const remote = await safeInvoke(
+          "listen_together_poll_peer",
+          { hostUrl: cleanUrl, listenerName: cleanName },
+          () => null
+        );
+        if (remote) await applyPeerRoomState(remote);
+      } catch (_) {}
+    };
+    await poll();
+    listenTogether.timer = setInterval(poll, 1800);
+    showToast("Joined Listen Together room");
+    return true;
+  }
+
+  function openListenTogetherModal() {
+    document.getElementById("v101-lt-modal")?.remove();
+    const backdrop = document.createElement("div");
+    backdrop.id = "v101-lt-modal";
+    backdrop.className = "v101-backdrop";
+    document.body.appendChild(backdrop);
+
+    let activeTab = listenTogether.mode === "peer" ? "join" : "host";
+
+    const close = () => backdrop.remove();
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) close();
+    };
+
+    function render() {
+      const isHosting = listenTogether.mode === "host";
+      const isPeer = listenTogether.mode === "peer";
+      backdrop.innerHTML = `
+        <div class="v101-modal" role="dialog" aria-modal="true">
+          <div class="v101-modal-head">
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${SVG.headphones}
+              <h2 class="v101-modal-title">Listen Together</h2>
+              ${isHosting || isPeer ? `<span class="v101-pill-tag green">Live</span>` : ""}
+            </div>
+            <button class="v101-icon-btn" id="v101-lt-close">${SVG.close}</button>
+          </div>
+          <div class="v101-lt-tabs">
+            <button class="v101-lt-tab ${activeTab === "host" ? "active" : ""}" data-lt-tab="host">Host a Room</button>
+            <button class="v101-lt-tab ${activeTab === "join" ? "active" : ""}" data-lt-tab="join">Join a Room</button>
+          </div>
+          ${
+            activeTab === "host"
+              ? isHosting
+                ? `
+                  <div class="v101-lt-panel">
+                    <div class="v101-lt-status-card">
+                      <div style="display:flex;align-items:center;gap:8px;">
+                        <span class="v101-status-dot online"></span>
+                        <div>
+                          <div style="font-size:13.5px;font-weight:700;">${esc(listenTogether.roomName)}</div>
+                          <div style="font-size:12px;color:var(--v101-text-2);" id="v101-lt-listener-count">${listenTogether.listenerCount} ${listenTogether.listenerCount === 1 ? "listener" : "listeners"}</div>
+                        </div>
+                      </div>
+                      <span class="v101-pill-tag green">Broadcasting</span>
+                    </div>
+                    <div>
+                      <label class="v101-field-label">Shareable LAN URL</label>
+                      <div class="v101-lt-url-box">
+                        <span class="v101-lt-url-code" id="v101-lt-share-url">${esc(listenTogether.shareUrl)}</span>
+                        <button class="v101-btn sm" id="v101-lt-copy-url">${SVG.copy}<span>Copy</span></button>
+                      </div>
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+                      <button class="v101-btn danger" id="v101-lt-stop-host">Stop Hosting</button>
+                    </div>
+                  </div>
+                `
+                : `
+                  <form class="v101-lt-panel" id="v101-lt-host-form">
+                    <div>
+                      <label class="v101-field-label">Room name</label>
+                      <input class="v101-input" id="v101-lt-room-name" type="text" placeholder="Late Night Vibes" value="${esc(listenTogether.roomName || "Mochy Listening Room")}" maxlength="48" />
+                    </div>
+                    <div>
+                      <label class="v101-field-label">Host display name (optional)</label>
+                      <input class="v101-input" id="v101-lt-host-name" type="text" placeholder="Your name" value="${esc(listenTogether.hostName)}" maxlength="32" />
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+                      <button class="v101-btn primary" type="submit">Start Hosting</button>
+                    </div>
+                  </form>
+                `
+              : isPeer
+              ? `
+                <div class="v101-lt-panel">
+                  <div class="v101-lt-status-card">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="v101-status-dot online"></span>
+                      <div>
+                        <div style="font-size:13.5px;font-weight:700;">Connected to Host</div>
+                        <div style="font-size:12px;color:var(--v101-text-2);">${esc(listenTogether.hostUrl)}</div>
+                      </div>
+                    </div>
+                    <span class="v101-pill-tag green">Synced</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--v101-text-2);">Automatically syncing track, play/pause, and seek position every 1.8s.</div>
+                  <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+                    <button class="v101-btn danger" id="v101-lt-leave">Leave Room</button>
+                  </div>
+                </div>
+              `
+              : `
+                <form class="v101-lt-panel" id="v101-lt-join-form">
+                  <div>
+                    <label class="v101-field-label">Host URL</label>
+                    <input class="v101-input" id="v101-lt-peer-url" type="url" placeholder="http://192.168.1.42:47892" value="${esc(listenTogether.hostUrl)}" required />
+                  </div>
+                  <div>
+                    <label class="v101-field-label">Display name</label>
+                    <input class="v101-input" id="v101-lt-peer-name" type="text" placeholder="Your name" value="${esc(listenTogether.listenerName)}" maxlength="32" />
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+                    <button class="v101-btn primary" type="submit">Join Room</button>
+                  </div>
+                </form>
+              `
+          }
+        </div>
+      `;
+
+      backdrop.querySelector("#v101-lt-close").onclick = close;
+      backdrop.querySelectorAll("[data-lt-tab]").forEach((btn) => {
+        btn.onclick = () => {
+          activeTab = btn.dataset.ltTab;
+          render();
+        };
+      });
+
+      const hostForm = backdrop.querySelector("#v101-lt-host-form");
+      if (hostForm) {
+        hostForm.onsubmit = async (e) => {
+          e.preventDefault();
+          const rName = backdrop.querySelector("#v101-lt-room-name").value;
+          const hName = backdrop.querySelector("#v101-lt-host-name").value;
+          await startHostingRoom(rName, hName);
+          render();
+        };
+      }
+
+      const copyBtn = backdrop.querySelector("#v101-lt-copy-url");
+      if (copyBtn) {
+        copyBtn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(listenTogether.shareUrl);
+            showToast("Room URL copied to clipboard");
+          } catch (_) {
+            showToast(listenTogether.shareUrl);
+          }
+        };
+      }
+
+      const stopBtn = backdrop.querySelector("#v101-lt-stop-host");
+      if (stopBtn) {
+        stopBtn.onclick = async () => {
+          await stopListenTogether();
+          render();
+        };
+      }
+
+      const joinForm = backdrop.querySelector("#v101-lt-join-form");
+      if (joinForm) {
+        joinForm.onsubmit = async (e) => {
+          e.preventDefault();
+          const url = backdrop.querySelector("#v101-lt-peer-url").value;
+          const name = backdrop.querySelector("#v101-lt-peer-name").value;
+          const ok = await joinPeerRoom(url, name);
+          if (ok) render();
+        };
+      }
+
+      const leaveBtn = backdrop.querySelector("#v101-lt-leave");
+      if (leaveBtn) {
+        leaveBtn.onclick = async () => {
+          await stopListenTogether();
+          render();
+        };
+      }
+    }
+
+    render();
   }
 
   // ==========================================================================
@@ -1519,6 +2360,16 @@
             <span class="toggle-slider"></span>
           </label>
         </div>
+        <div class="ms-row">
+          <div class="ms-row-text">
+            <div class="ms-row-title">SponsorBlock auto-skip</div>
+            <div class="ms-row-desc">Automatically skip non-music intros, outros, and sponsor segments</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="v101-pb-sponsorblock" ${pb.sponsorBlock !== false ? "checked" : ""} />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
         <div class="v101-transition-grid">
           <button class="v101-transition-card ${pb.transitionMode === "gapless" ? "active" : ""}" data-v101-trans="gapless">
             <div class="v101-transition-viz" id="v101-viz-gapless"></div>
@@ -1571,6 +2422,11 @@
     block.querySelector("#v101-pb-autoplay").onchange = (e) => {
       v101Prefs.playback.autoplay = e.target.checked;
       savePrefs();
+    };
+    block.querySelector("#v101-pb-sponsorblock").onchange = (e) => {
+      v101Prefs.playback.sponsorBlock = e.target.checked;
+      savePrefs();
+      if (e.target.checked) loadSponsorBlockForSong(getCurrentSong());
     };
     block.querySelectorAll("[data-v101-trans]").forEach((btn) => {
       btn.onclick = () => {
@@ -1824,6 +2680,17 @@
             <span id="v101-scrobble-pct-val" style="min-width:38px;text-align:right;font-size:12.5px;">${lb.scrobbleAfterPct}%</span>
           </div>
         </div>
+
+        <div class="ms-row">
+          <div class="ms-row-text">
+            <div class="ms-row-title" style="display:flex;align-items:center;gap:8px;">
+              <span class="v101-status-dot ${listenTogether.mode !== "idle" ? "online" : ""}" id="v101-dot-lt"></span>
+              <span>Listen Together</span>
+            </div>
+            <div class="ms-row-desc">Host or join a synced LAN listening room with friends</div>
+          </div>
+          <button class="ms-action-btn" id="v101-open-listen-together">${listenTogether.mode !== "idle" ? "Manage Room" : "Open Room"}</button>
+        </div>
       </div>
 
       <div class="ms-section-title" style="margin-top:18px;">Web Modules (URL Install)</div>
@@ -1936,6 +2803,15 @@
       block.querySelector("#v101-scrobble-pct-val").textContent = `${lb.scrobbleAfterPct}%`;
       savePrefs();
     };
+
+    // Listen Together trigger in Integrations Hub
+    const ltBtn = block.querySelector("#v101-open-listen-together");
+    if (ltBtn) {
+      ltBtn.onclick = () => {
+        window.MochySettingsUI?.close?.();
+        openListenTogetherModal();
+      };
+    }
 
     // Experimental onboarding trigger
     block.querySelector("#v101-launch-onboarding").onclick = () => {
@@ -2360,10 +3236,14 @@
     return listenedMinutesCache;
   }
 
+  let _injectingHomeShelves = false;
   async function injectHomeShelves(force = false) {
+    if (_injectingHomeShelves) return;
     const homeBody = document.querySelector("#tab-home .home-body");
     if (!homeBody) return;
     if (!force && homeBody.querySelector("#v101-home-shelves")) return;
+    _injectingHomeShelves = true;
+    try {
     homeBody.querySelector("#v101-home-shelves")?.remove();
 
     const lib = getLibrary();
@@ -2518,6 +3398,7 @@
         else if (bridge.remotePlayer?.playQueue) bridge.remotePlayer.playQueue(dontForget, idx, 0);
       };
     });
+    } finally { _injectingHomeShelves = false; }
   }
 
   // Inject "Switch / Manage Profiles" into sidebar profile popover
@@ -2533,6 +3414,45 @@
       openProfilesModal();
     };
     pop.prepend(btn);
+    if (!pop.querySelector("#v101-pop-listen-together")) {
+      const ltBtn = document.createElement("button");
+      ltBtn.id = "v101-pop-listen-together";
+      ltBtn.innerHTML = `${SVG.headphones}<span>Listen Together</span>`;
+      ltBtn.onclick = () => {
+        document.getElementById("popover-layer")?.classList.add("hidden");
+        openListenTogetherModal();
+      };
+      btn.insertAdjacentElement("afterend", ltBtn);
+
+      const miniBtn = document.createElement("button");
+      miniBtn.id = "v101-pop-mini-player";
+      miniBtn.innerHTML = `${SVG.miniPlayer}<span>${isMiniPlayer ? "Exit Mini Player" : "Mini Player"}</span>`;
+      miniBtn.onclick = () => {
+        document.getElementById("popover-layer")?.classList.add("hidden");
+        toggleMiniPlayer();
+      };
+      ltBtn.insertAdjacentElement("afterend", miniBtn);
+
+      const pinBtn = document.createElement("button");
+      pinBtn.id = "v101-pop-always-on-top";
+      pinBtn.innerHTML = `${SVG.pin}<span>${isAlwaysOnTop ? "Unpin Window" : "Always on Top"}</span>`;
+      pinBtn.onclick = () => {
+        document.getElementById("popover-layer")?.classList.add("hidden");
+        toggleAlwaysOnTop();
+      };
+      miniBtn.insertAdjacentElement("afterend", pinBtn);
+    }
+    if (!pop.querySelector(".v101-welcome-pop-btn")) {
+      const wBtn = document.createElement("button");
+      wBtn.className = "v101-profile-pop-btn v101-welcome-pop-btn";
+      wBtn.innerHTML = `${SVG.sparkle}<span>Welcome Tour</span>`;
+      wBtn.onclick = () => {
+        document.getElementById("popover-layer")?.classList.add("hidden");
+        window.MochyV101Anim?.openOnboarding?.();
+      };
+      const anchor = pop.querySelector("#v101-pop-always-on-top") || btn;
+      anchor.insertAdjacentElement("afterend", wBtn);
+    }
   }
 
   // ==========================================================================
@@ -2569,8 +3489,11 @@
       const origTrack = window.MochyParity.onTrackStart;
       window.MochyParity.onTrackStart = function (song, prefs, invokeFn) {
         bridge.currentSong = song;
+        bridge.currentLyrics = null;
         updateLyricsChipsLabel();
         syncDiscordActivity();
+        loadSponsorBlockForSong(song);
+        if (isMiniPlayer) syncMiniPlayerStrip();
         if (song?.id) {
           safeInvoke("library_record_listen", { songId: song.id, song }, () => {
             try {
@@ -2582,27 +3505,55 @@
         return origTrack.apply(this, arguments);
       };
     }
+
+    if (window.MochyParity && typeof window.MochyParity.onPlaybackState === "function") {
+      const origPb = window.MochyParity.onPlaybackState;
+      window.MochyParity.onPlaybackState = function (song, isPlaying, currentTime, duration, prefs, invokeFn) {
+        if (song?.id && song.id !== sponsorBlockState.videoId) {
+          bridge.currentSong = song;
+          loadSponsorBlockForSong(song);
+        }
+        if (isPlaying) {
+          checkSponsorBlockAtTime(Number(currentTime));
+        }
+        if (isMiniPlayer) syncMiniPlayerStrip();
+        return origPb.apply(this, arguments);
+      };
+    }
   }
 
   function installObservers() {
-    const observe = (id, cb) => {
+    const debounce = (fn, ms = 120) => {
+      let timer = null;
+      return () => {
+        if (timer) return;
+        timer = setTimeout(() => {
+          timer = null;
+          try { fn(); } catch (_) {}
+        }, ms);
+      };
+    };
+
+    const observe = (id, cb, ms = 120) => {
       const el = document.getElementById(id);
       if (!el) return;
-      const mo = new MutationObserver(() => cb());
+      const run = debounce(cb, ms);
+      const mo = new MutationObserver(run);
       mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     };
 
-    observe("right-pane", injectLyricsSourceChips);
-    observe("full-player", injectLyricsSourceChips);
-    observe("tab-home", () => injectHomeShelves(false));
-    observe("popover-layer", enhanceProfilePopover);
-    observe("context-menu-layer", interceptNativeSongContextMenu);
+    observe("right-pane", injectLyricsSourceChips, 150);
+    observe("full-player", injectLyricsSourceChips, 150);
+    observe("tab-home", () => injectHomeShelves(false), 250);
+    observe("popover-layer", enhanceProfilePopover, 60);
+    observe("context-menu-layer", interceptNativeSongContextMenu, 30);
 
-    // Watch #app for #settings-layer creation & category changes
+    // Debounced watch for #ms-right-pane inside #app (no tight microtask loop)
     const appEl = document.getElementById("app") || document.body;
-    const settingsMo = new MutationObserver(() => {
+    const runSettings = debounce(() => {
       if (document.getElementById("ms-right-pane")) enhanceSettingsModal();
-    });
+    }, 100);
+    const settingsMo = new MutationObserver(runSettings);
     settingsMo.observe(appEl, { childList: true, subtree: true });
   }
 
@@ -2613,9 +3564,31 @@
     initWindowControlsPolish();
     installObservers();
     injectLyricsSourceChips();
+    bindDomAudiosForSponsorBlock();
 
-    // Startup Profile Gate (opens when >1 profile or active profile has passcode)
-    setTimeout(() => openProfileGate(false), 180);
+    // Startup Profile Gate + First-Run Welcome / Onboarding screen
+    setTimeout(async () => {
+      try {
+        await openProfileGate(false);
+      } catch (_) {}
+      const gateOpen = !!document.getElementById("v101-profile-gate");
+      const onboarded = (() => {
+        try { return localStorage.getItem("mochy.onboarding.completed") === "true"; } catch (_) { return false; }
+      })();
+      if (!onboarded && typeof window.MochyV101Anim?.openOnboarding === "function") {
+        if (!gateOpen) {
+          window.MochyV101Anim.openOnboarding();
+        } else {
+          // Wait for gate to close, then launch Welcome / Onboarding
+          const checkGate = setInterval(() => {
+            if (!document.getElementById("v101-profile-gate")) {
+              clearInterval(checkGate);
+              window.MochyV101Anim?.openOnboarding?.();
+            }
+          }, 300);
+        }
+      }
+    }, 220);
 
     // Quiet startup auto-update check
     if (v101Prefs.updates.autoCheck !== false) {
@@ -2634,6 +3607,9 @@
     renderPlaylistCoverCanvas,
     renderLikedCoverCanvas,
     injectHomeShelves,
+    openListenTogetherModal,
+    toggleMiniPlayer,
+    toggleAlwaysOnTop,
     getPrefs: () => v101Prefs,
     showToast
   };

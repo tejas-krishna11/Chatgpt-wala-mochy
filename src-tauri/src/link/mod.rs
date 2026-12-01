@@ -444,7 +444,7 @@ impl LinkHub {
         if !custom.trim().is_empty() {
             return custom.trim().to_string();
         }
-        self.name_cache.read().unwrap().clone()
+        self.name_cache.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn emit(&self, event: &str, payload: Value) {

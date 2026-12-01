@@ -33,11 +33,11 @@ pub struct PaletteCache {
 
 impl PaletteCache {
     pub fn get(&self, key: &str) -> Option<Palette> {
-        self.map.lock().unwrap().0.get(key).cloned()
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).0.get(key).cloned()
     }
 
     pub fn put(&self, key: String, palette: Palette) {
-        let mut guard = self.map.lock().unwrap();
+        let mut guard = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let (map, order) = &mut *guard;
         if map.insert(key.clone(), palette).is_none() {
             order.push_back(key);
@@ -50,11 +50,11 @@ impl PaletteCache {
     }
 
     pub fn len(&self) -> usize {
-        self.map.lock().unwrap().0.len()
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).0.len()
     }
 
     pub fn clear(&self) -> usize {
-        let mut guard = self.map.lock().unwrap();
+        let mut guard = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let n = guard.0.len();
         guard.0.clear();
         guard.1.clear();

@@ -117,6 +117,7 @@ pub enum LyricsProvider {
     Kugou,
     YouTubeCaptions,
     Module,
+    Local,
 }
 
 impl LyricsProvider {
@@ -154,6 +155,7 @@ impl LyricsProvider {
             Self::Kugou => "Kugou",
             Self::YouTubeCaptions => "YouTubeCaptions",
             Self::Module => "Module",
+            Self::Local => "Local",
         }
     }
 
@@ -174,6 +176,7 @@ impl LyricsProvider {
             "Kugou" => Some(Self::Kugou),
             "YouTubeCaptions" => Some(Self::YouTubeCaptions),
             "Module" => Some(Self::Module),
+            "Local" => Some(Self::Local),
             _ => None,
         }
     }
@@ -195,6 +198,7 @@ impl LyricsProvider {
             Self::Kugou => "KuGou",
             Self::YouTubeCaptions => "YouTube Auto Captions",
             Self::Module => "Module",
+            Self::Local => "Local LRC",
         }
     }
 
@@ -215,6 +219,7 @@ impl LyricsProvider {
             Self::Kugou => "Best for Chinese songs",
             Self::YouTubeCaptions => "Speech recognition, only when nothing else has lyrics",
             Self::Module => "A module you added",
+            Self::Local => "Imported from a local .lrc file",
         }
     }
 
