@@ -1632,7 +1632,7 @@ impl IntegrationsService {
 
     async fn link_get_text(&self, url: &str, what: &str) -> Result<String, String> {
         let resp = self
-            .http
+            .client
             .get(url)
             .header("User-Agent", LINK_IMPORT_UA)
             .header("Accept-Language", "en-US,en;q=0.9")
@@ -1653,7 +1653,7 @@ impl IntegrationsService {
 
     async fn resolve_short_link(&self, url: &str) -> Result<String, String> {
         let resp = self
-            .http
+            .client
             .get(url)
             .header("User-Agent", LINK_IMPORT_UA)
             .send()

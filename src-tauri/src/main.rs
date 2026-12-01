@@ -1224,10 +1224,10 @@ async fn import_playlist_link(
             .ok_or_else(|| "Paste a YouTube or YouTube Music playlist link with list=...".to_string())?;
 
         let page = state.innertube.playlist(&list_id).await?;
-        let name = if page.title.is_empty() {
+        let name = if page.playlist.title.is_empty() {
             "YouTube Import".to_string()
         } else {
-            page.title.clone()
+            page.playlist.title.clone()
         };
         let total = page.songs.len();
         let playlist = state.library.create_playlist(name.clone()).await;
