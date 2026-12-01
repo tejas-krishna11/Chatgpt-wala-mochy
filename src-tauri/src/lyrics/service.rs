@@ -1,5 +1,6 @@
 use crate::lyrics::models::{
-    Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, LyricsSync, Script,
+    Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, LyricsSync,
+    ProviderScanResult, Script,
 };
 use crate::lyrics::parser::LyricsParser;
 use crate::lyrics::providers::{self, LyricsHTTP};
@@ -91,10 +92,12 @@ impl LyricsService {
         })
     }
 
+    // order_first is the phone's override lyrics sorting; when off, the source with the most features wins and order only breaks ties
     pub async fn lyrics(
         &self,
         query: LyricsQuery,
         ordered_enabled: &[LyricsProvider],
+        order_first: bool,
     ) -> LyricsOutcome {
         if let Some(picked) = self.chosen.read().await.get(&query.video_id).cloned() {
             let candidates = self
@@ -122,7 +125,7 @@ impl LyricsService {
         let mut candidates = self
             .collect(&query, &regular, ordered_enabled, true)
             .await;
-        let mut best = Self::pick_best(&candidates, &query, ordered_enabled.len());
+        let mut best = Self::pick_best(&candidates, &query, ordered_enabled.len(), order_first);
 
         if best.is_none() && ordered_enabled.contains(&LyricsProvider::YouTubeCaptions) {
             let cap = self
@@ -134,7 +137,7 @@ impl LyricsService {
                 )
                 .await;
             candidates.extend(cap);
-            best = Self::pick_best(&candidates, &query, ordered_enabled.len());
+            best = Self::pick_best(&candidates, &query, ordered_enabled.len(), order_first);
         }
 
         let outcome = LyricsOutcome {
@@ -166,6 +169,86 @@ impl LyricsService {
             .await
             .update_candidates(&query.video_id, candidates.clone());
         candidates
+    }
+
+    // Queries all enabled providers in parallel and returns a live status entry per provider for the Lyrics Source Picker popover.
+    pub async fn scan_providers(
+        &self,
+        query: LyricsQuery,
+        ordered_enabled: &[LyricsProvider],
+    ) -> Vec<ProviderScanResult> {
+        if ordered_enabled.is_empty() {
+            return Vec::new();
+        }
+        let mut handles = Vec::with_capacity(ordered_enabled.len());
+        for (idx, &provider) in ordered_enabled.iter().enumerate() {
+            let q = query.clone();
+            let http = self.http.clone();
+            let it = self.innertube.clone();
+            handles.push(tokio::spawn(async move {
+                let started = Instant::now();
+                let candidate = tokio::time::timeout(
+                    Duration::from_secs(12),
+                    Self::ask(provider, &q, idx, &http, &it),
+                )
+                .await
+                .ok()
+                .flatten();
+                let latency_ms = started.elapsed().as_millis() as u64;
+                let result = match candidate {
+                    Some(cand) => {
+                        let has_backing = cand.lyrics.lines.iter().any(|l| l.backing.is_some());
+                        ProviderScanResult {
+                            provider,
+                            provider_name: provider.display_name().to_string(),
+                            available: true,
+                            sync: Some(cand.lyrics.sync),
+                            sync_label: Some(cand.lyrics.sync_label.clone()),
+                            line_count: cand.lyrics.lines.len(),
+                            has_duet: cand.lyrics.has_duet,
+                            has_backing,
+                            script: Some(cand.script),
+                            latency_ms,
+                            candidate: Some(cand),
+                        }
+                    }
+                    None => ProviderScanResult {
+                        provider,
+                        provider_name: provider.display_name().to_string(),
+                        available: false,
+                        sync: None,
+                        sync_label: None,
+                        line_count: 0,
+                        has_duet: false,
+                        has_backing: false,
+                        script: None,
+                        latency_ms,
+                        candidate: None,
+                    },
+                };
+                (idx, result)
+            }));
+        }
+
+        let mut indexed = Vec::with_capacity(handles.len());
+        for h in handles {
+            if let Ok(item) = h.await {
+                indexed.push(item);
+            }
+        }
+        indexed.sort_by_key(|(idx, _)| *idx);
+        let results: Vec<ProviderScanResult> = indexed.into_iter().map(|(_, r)| r).collect();
+        let found_candidates: Vec<LyricsCandidate> = results
+            .iter()
+            .filter_map(|r| r.candidate.clone())
+            .collect();
+        if !found_candidates.is_empty() {
+            self.cache
+                .write()
+                .await
+                .update_candidates(&query.video_id, found_candidates);
+        }
+        results
     }
 
     pub async fn choose(&self, lyrics: Lyrics, video_id: &str) {
@@ -250,7 +333,8 @@ impl LyricsService {
                         if settle_early {
                             if is_good_word {
                                 if !settle_is_word {
-                                    settle_timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(1500))));
+                                    // give richer TTML providers (duet + backing + x-roman) enough grace time to arrive before picking
+                                    settle_timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(2400))));
                                     settle_is_word = true;
                                 }
                             } else if settle_timer.is_none() && found.len() == 1 {
@@ -329,6 +413,7 @@ impl LyricsService {
                 .await
                 .ok()
                 .flatten(),
+            LyricsProvider::Module => None,
         }?;
 
         if raw.trim().is_empty() {
@@ -363,6 +448,7 @@ impl LyricsService {
         candidates: &[LyricsCandidate],
         query: &LyricsQuery,
         provider_count: usize,
+        order_first: bool,
     ) -> Option<LyricsCandidate> {
         if candidates.is_empty() {
             return None;
@@ -390,13 +476,21 @@ impl LyricsService {
             .iter()
             .filter(|c| !c.provider.is_chinese() && c.provider != LyricsProvider::YouTubeCaptions)
             .collect();
+        let reg_langs: Vec<String> = regular.iter().map(|c| Self::language_key(c)).collect();
         let reg_scripts: Vec<Script> = regular.iter().map(|c| c.script).collect();
         let chinese_song = reference == Some(Script::Han)
             || (reference.is_none()
                 && Self::majority(&reg_scripts, 1) == Some(Script::Han)
                 && !candidates.iter().any(|c| c.script == Script::Kana));
-        let song_script = reference.or_else(|| Self::majority(&reg_scripts, 1));
+        let hindi_song = reference == Some(Script::Devanagari)
+            || candidates.iter().any(|c| {
+                c.script == Script::Devanagari || Self::latin_language(&c.lyrics) == Some("hi-Latn")
+            });
+        let song_lang = reference
+            .map(|s| format!("{s:?}"))
+            .or_else(|| Self::majority_str(&reg_langs, 1));
 
+        // tiered eligibility matching Android's LyricsHelper.eligible
         let mut pool = regular;
         if chinese_song {
             pool.extend(candidates.iter().filter(|c| c.provider.is_chinese()));
@@ -404,18 +498,14 @@ impl LyricsService {
             pool.extend(candidates.iter().filter(|c| {
                 c.provider.is_chinese()
                     && c.lyrics.sync == LyricsSync::Word
-                    && (song_script.is_none() || Some(c.script) == song_script)
+                    && c.script != Script::Han
+                    && (song_lang.is_none() || Some(Self::language_key(c)) == song_lang)
             }));
         }
         if pool.is_empty() {
             pool = candidates
                 .iter()
-                .filter(|c| {
-                    c.provider.is_chinese()
-                        && (song_script.is_none()
-                            || Some(c.script) == song_script
-                            || !c.script.is_native())
-                })
+                .filter(|c| c.provider.is_chinese() && (chinese_song || c.script != Script::Han))
                 .collect();
         }
         if pool.is_empty() {
@@ -428,14 +518,37 @@ impl LyricsService {
             return None;
         }
 
-        let pool_scripts: Vec<Script> = pool.iter().map(|c| c.script).collect();
-        let majority_script = if reference.is_none() {
-            Self::majority(&pool_scripts, 2)
+        // latin-aware language keys so an English translation of an Indonesian/Spanish song loses to majority vote
+        let raw_keys: Vec<String> = pool.iter().map(|c| Self::language_key(c)).collect();
+        let common_latin = raw_keys
+            .iter()
+            .filter(|k| k.starts_with("latin:"))
+            .fold(HashMap::<&str, usize>::new(), |mut acc, k| {
+                *acc.entry(k.as_str()).or_insert(0) += 1;
+                acc
+            })
+            .into_iter()
+            .max_by_key(|(_, cnt)| *cnt)
+            .map(|(k, _)| k.to_string());
+        let lang_keys: Vec<String> = raw_keys
+            .into_iter()
+            .map(|k| {
+                if k == "Latin" {
+                    common_latin.clone().unwrap_or(k)
+                } else {
+                    k
+                }
+            })
+            .collect();
+
+        let majority_lang = if reference.is_none() {
+            Self::majority_str(&lang_keys, 2)
         } else {
             None
         };
+        let pool_scripts: Vec<Script> = pool.iter().map(|c| c.script).collect();
         let mut trusted_native: HashSet<Script> = HashSet::new();
-        if reference.is_none() && majority_script.is_none() {
+        if reference.is_none() && majority_lang.is_none() {
             let mut counts: HashMap<Script, usize> = HashMap::new();
             for &s in &pool_scripts {
                 if s.is_native() {
@@ -449,8 +562,15 @@ impl LyricsService {
             }
         }
 
-        let score = |candidate: &LyricsCandidate| -> i64 {
-            let script_score: i64 = if let Some(ref_script) = reference {
+        let score = |idx: usize, candidate: &LyricsCandidate| -> i64 {
+            let lat_lang = Self::latin_language(&candidate.lyrics);
+            let hindi_match = hindi_song
+                && (candidate.script == Script::Devanagari
+                    || lat_lang == Some("hi-Latn")
+                    || (candidate.script == Script::Latin && lat_lang.is_none()));
+            let script_score: i64 = if hindi_match {
+                3
+            } else if let Some(ref_script) = reference {
                 let same_family = (candidate.script == Script::Han && ref_script == Script::Kana)
                     || (candidate.script == Script::Kana && ref_script == Script::Han);
                 if candidate.script == ref_script {
@@ -462,8 +582,8 @@ impl LyricsService {
                 } else {
                     0
                 }
-            } else if let Some(maj) = majority_script {
-                if candidate.script == maj {
+            } else if let Some(ref maj) = majority_lang {
+                if &lang_keys[idx] == maj {
                     3
                 } else if candidate.script == Script::Unknown {
                     1
@@ -484,23 +604,192 @@ impl LyricsService {
                 1
             };
 
-            let sync_score = candidate.lyrics.sync.raw_value() as i64;
-            let duet_score: i64 = if candidate.lyrics.has_duet {
-                2
-            } else if candidate.lyrics.has_voice_tags {
+            let timed_score: i64 = if candidate.lyrics.sync >= LyricsSync::Line {
                 1
             } else {
                 0
             };
+            if order_first {
+                return script_score * 1_000_000
+                    + timed_score * 100_000
+                    + provider_count.saturating_sub(candidate.order) as i64;
+            }
+            let hindi_bonus: i64 = if hindi_match
+                && matches!(
+                    candidate.provider,
+                    LyricsProvider::BetterLyrics | LyricsProvider::YouLyPlus
+                ) {
+                10_000
+            } else {
+                0
+            };
+            let word_ok = candidate.lyrics.sync == LyricsSync::Word
+                && !Self::is_syllable_split(&candidate.lyrics);
+            let has_bg = candidate.lyrics.lines.iter().any(|l| l.backing.is_some());
+            let features: i64 = (if candidate.lyrics.has_duet { 4 } else { 0 })
+                + (if word_ok { 3 } else { 0 })
+                + (if has_bg { 2 } else { 0 });
             let order_score: i64 = if chinese_song && candidate.provider.is_chinese() {
                 (provider_count * 2).saturating_sub(candidate.order) as i64
             } else {
                 provider_count.saturating_sub(candidate.order) as i64
             };
-            script_score * 10_000 + sync_score * 1000 + duet_score * 100 + order_score
+            script_score * 1_000_000
+                + timed_score * 100_000
+                + hindi_bonus
+                + features * 1_000
+                + order_score
         };
 
-        pool.into_iter().max_by_key(|c| score(c)).cloned()
+        pool.into_iter()
+            .enumerate()
+            .max_by_key(|(idx, c)| score(*idx, c))
+            .map(|(_, c)| c.clone())
+    }
+
+    // rejects word timings broken into syllables, like ba and by with no space, so they don't beat real word timing
+    fn is_syllable_split(lyrics: &Lyrics) -> bool {
+        let mut total_words = 0usize;
+        let mut joined_short = 0usize;
+        for line in lyrics.lines.iter().take(30) {
+            for (i, w) in line.words.iter().enumerate() {
+                let len = w.text.trim().chars().count();
+                if len == 0 {
+                    continue;
+                }
+                total_words += 1;
+                if !w.space_after
+                    && i + 1 < line.words.len()
+                    && len <= 3
+                    && w.text.chars().all(|c| c.is_ascii_alphabetic())
+                {
+                    joined_short += 1;
+                }
+            }
+        }
+        total_words >= 12 && (joined_short as f32 / total_words as f32) >= 0.42
+    }
+
+    fn language_key(candidate: &LyricsCandidate) -> String {
+        if candidate.script == Script::Latin {
+            if let Some(lang) = Self::latin_language(&candidate.lyrics) {
+                return format!("latin:{lang}");
+            }
+        }
+        format!("{:?}", candidate.script)
+    }
+
+    // lightweight stop-word classifier matching Android's LyricsUtils.latinLanguage (en, id, es, fr, de, pt, it, hi-Latn)
+    fn latin_language(lyrics: &Lyrics) -> Option<&'static str> {
+        let sample: String = lyrics
+            .lines
+            .iter()
+            .take(40)
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        let words: Vec<&str> = sample
+            .split(|c: char| !c.is_alphabetic() && c != '\'')
+            .filter(|w| w.len() >= 2)
+            .collect();
+        if words.len() < 8 {
+            return None;
+        }
+        const TABLES: &[(&str, &[&str])] = &[
+            (
+                "en",
+                &[
+                    "the", "and", "you", "that", "with", "for", "this", "have", "your", "when",
+                    "know", "just", "don't", "can't", "will", "from",
+                ],
+            ),
+            (
+                "id",
+                &[
+                    "yang", "dan", "aku", "kamu", "kau", "tidak", "tak", "ini", "itu", "untuk",
+                    "dengan", "kita", "dari", "bisa", "lagi", "cinta", "hati", "pernah",
+                ],
+            ),
+            (
+                "es",
+                &[
+                    "que", "los", "las", "por", "para", "con", "una", "como", "pero", "todo",
+                    "cuando", "amor", "quiero", "eres", "tengo", "siempre",
+                ],
+            ),
+            (
+                "fr",
+                &[
+                    "les", "des", "une", "que", "dans", "pour", "pas", "avec", "tout", "mais",
+                    "comme", "moi", "toi", "suis", "nous", "vous", "plus",
+                ],
+            ),
+            (
+                "de",
+                &[
+                    "und", "der", "die", "das", "ich", "nicht", "mit", "ein", "eine", "dich",
+                    "mich", "wir", "auch", "noch", "mein", "dein", "wenn",
+                ],
+            ),
+            (
+                "pt",
+                &[
+                    "que", "não", "nao", "com", "para", "uma", "por", "você", "voce", "tudo",
+                    "mais", "como", "meu", "minha", "quando", "amor",
+                ],
+            ),
+            (
+                "it",
+                &[
+                    "che", "non", "per", "una", "con", "come", "sono", "tutto", "quando", "amore",
+                    "sempre", "questo", "quello", "anche", "perché",
+                ],
+            ),
+            (
+                "hi-Latn",
+                &[
+                    "hai", "hain", "mein", "tum", "tera", "teri", "mera", "meri", "dil", "pyaar",
+                    "pyar", "nahi", "kya", "hum", "yeh", "woh", "raha", "hoon",
+                ],
+            ),
+        ];
+        let mut best: Option<(&'static str, usize)> = None;
+        let mut runner_up = 0usize;
+        for &(lang, stops) in TABLES {
+            let hits = words.iter().filter(|w| stops.contains(w)).count();
+            if hits > best.map_or(0, |b| b.1) {
+                runner_up = best.map_or(0, |b| b.1);
+                best = Some((lang, hits));
+            } else if hits > runner_up {
+                runner_up = hits;
+            }
+        }
+        best.and_then(|(lang, hits)| {
+            if hits >= 4 && hits > runner_up + 1 {
+                Some(lang)
+            } else {
+                None
+            }
+        })
+    }
+
+    fn majority_str(keys: &[String], min_votes: usize) -> Option<String> {
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for k in keys {
+            if k != "Unknown" {
+                *counts.entry(k.as_str()).or_insert(0) += 1;
+            }
+        }
+        let mut ranked: Vec<(&str, usize)> = counts.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1));
+        let &(top, top_val) = ranked.first()?;
+        let runner_up = ranked.get(1).map(|r| r.1).unwrap_or(0);
+        if top_val >= min_votes && top_val > runner_up {
+            Some(top.to_string())
+        } else {
+            None
+        }
     }
 
     fn majority(scripts: &[Script], min_votes: usize) -> Option<Script> {

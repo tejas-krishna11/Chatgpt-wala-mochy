@@ -449,146 +449,116 @@ pub async fn better_lyrics(http: &LyricsHTTP, query: &LyricsQuery) -> Option<Str
     TTMLParser::to_lrc(&ttml)
 }
 
-// 1b. Unison (BetterLyrics Unison)
+// 1b. Unison (BetterLyrics crowdsourced API: ?v= 11-char YouTube ID, ?song=&artist=&album=&duration=)
 pub async fn unison_lyrics(http: &LyricsHTTP, query: &LyricsQuery) -> Option<String> {
-    if !query.video_id.is_empty() && !query.video_id.starts_with("pc") {
-        if let Ok(json) = http
-            .get_json(
-                "https://unison.betterlyrics.org/lyrics",
-                &[("v", Some(&query.video_id))],
-                &[],
-                10,
-            )
-            .await
-        {
-            if let Some(lrc) = extract_unison_payload(&json) {
-                return Some(lrc);
-            }
-        }
-    }
-
-    let clean_title = LyricsMatch::clean_title(&query.title);
-    let dur_str = if query.duration > 0 {
-        Some(query.duration.to_string())
-    } else {
-        None
-    };
+    const BASE: &str = "https://unison.betterlyrics.org/lyrics";
+    let duration = (query.duration > 0).then(|| query.duration.to_string());
     let album = query.album.as_deref().filter(|a| !a.is_empty());
-    let json = http
-        .get_json(
-            "https://unison.betterlyrics.org/lyrics",
-            &[
-                ("s", Some(&clean_title)),
-                ("a", Some(&query.artist)),
-                ("d", dur_str.as_deref()),
-                ("al", album),
-            ],
-            &[],
-            10,
-        )
-        .await
-        .ok()?;
-    extract_unison_payload(&json)
-}
-
-fn extract_unison_payload(json: &Json) -> Option<String> {
-    if let Some(ttml) = json
-        .get("ttml")
-        .string()
-        .or_else(|| json.get("data").get("ttml").string())
-        .filter(|s| !s.trim().is_empty())
-    {
-        if let Some(lrc) = TTMLParser::to_lrc(&ttml) {
-            return Some(lrc);
-        }
+    let lead = query
+        .artist
+        .split([',', '&'])
+        .next()
+        .unwrap_or("")
+        .split(" feat.")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let mut attempts: Vec<Vec<(&str, Option<&str>)>> = Vec::new();
+    // video id is unison's fastest index, skipped for local files whose ids aren't youtube's 11 characters
+    if is_youtube_id(&query.video_id) {
+        attempts.push(vec![("v", Some(query.video_id.as_str()))]);
     }
-    for key in ["syncedLyrics", "lrc", "lyrics", "plainLyrics"] {
-        if let Some(text) = json.get(key).string().filter(|s| !s.trim().is_empty()) {
-            return Some(text);
+    if !query.title.is_empty() && !query.artist.is_empty() {
+        attempts.push(vec![
+            ("song", Some(&query.title)),
+            ("artist", Some(&query.artist)),
+            ("album", album),
+            ("duration", duration.as_deref()),
+        ]);
+    }
+    if !lead.is_empty() && (lead != query.artist || album.is_some()) {
+        attempts.push(vec![
+            ("song", Some(&query.title)),
+            ("artist", Some(&lead)),
+            ("duration", duration.as_deref()),
+        ]);
+    }
+    for params in attempts {
+        let Ok(json) = http.get_json(BASE, &params, &[], 10).await else {
+            continue;
+        };
+        if json.get("success").bool() != Some(true) {
+            continue;
         }
+        let data = json.get("data");
+        let Some(lyrics) = data
+            .get("lyrics")
+            .string()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+        else {
+            continue;
+        };
+        let ttml = data
+            .get("format")
+            .str()
+            .is_some_and(|f| f.eq_ignore_ascii_case("ttml"))
+            || lyrics.starts_with("<tt");
+        return if ttml {
+            TTMLParser::to_lrc(&lyrics)
+        } else {
+            Some(lyrics)
+        };
     }
     None
 }
 
-// 1c. LrcRed (Apple Music TTML via lrc.red)
+// 1c. LrcRed (Apple Music TTML via lrc.red hits + validated ISRC)
 pub async fn lrcred_lyrics(http: &LyricsHTTP, query: &LyricsQuery) -> Option<String> {
-    let clean_title = LyricsMatch::clean_title(&query.title);
-    let clean_artist = LyricsMatch::clean_artist(&query.artist);
-    let q = format!("{} {}", clean_title, clean_artist);
-    let search = http
-        .get_json(
-            "https://lrc.red/search.json",
-            &[("q", Some(&q))],
-            &[],
-            10,
-        )
-        .await
-        .ok()?;
-    let mut items = search.array();
-    if items.is_empty() {
-        items = search.get("results").array();
-    }
-    if items.is_empty() {
-        items = search.get("tracks").array();
-    }
-    let candidates: Vec<TrackCandidate<String>> = items
-        .into_iter()
-        .filter_map(|item| {
-            let isrc = item
-                .get("isrc")
-                .string()
-                .filter(|s| !s.trim().is_empty())?;
-            let title = item
-                .get("title")
-                .string()
-                .or_else(|| item.get("name").string())
-                .or_else(|| item.get("trackName").string())
-                .unwrap_or_default();
-            let mut artists: Vec<String> = item
-                .get("artists")
-                .array()
-                .into_iter()
-                .filter_map(|a| a.string().or_else(|| a.get("name").string()))
-                .collect();
-            if artists.is_empty() {
-                if let Some(a) = item
-                    .get("artist")
-                    .string()
-                    .or_else(|| item.get("artistName").string())
-                {
-                    artists.push(a);
-                }
-            }
-            let raw_dur = item
-                .get("duration")
-                .int()
-                .or_else(|| item.get("durationSeconds").int())
-                .or_else(|| item.get("durationMs").int().map(|ms| ms / 1000))
-                .unwrap_or(0);
-            let duration_sec = if raw_dur > 3600 { raw_dur / 1000 } else { raw_dur };
-            Some(TrackCandidate {
-                titles: vec![title],
-                artists,
-                duration_sec,
-                r#ref: isrc,
+    const BASE: &str = "https://lrc.red";
+    let title = LyricsMatch::clean_title(&query.title);
+    for search in [format!("{title} {}", query.artist), title.clone()] {
+        let Ok(json) = http
+            .get_json(&format!("{BASE}/search.json"), &[("q", Some(&search))], &[], 10)
+            .await
+        else {
+            continue;
+        };
+        let candidates: Vec<TrackCandidate<String>> = json
+            .get("hits")
+            .array()
+            .iter()
+            .filter_map(|hit| {
+                Some(TrackCandidate {
+                    titles: vec![hit.get("title").string()?],
+                    artists: vec![hit.get("artist").string().unwrap_or_default()],
+                    duration_sec: hit.get("duration").double().unwrap_or(0.0).round() as i64,
+                    r#ref: hit.get("isrc").string()?,
+                })
             })
-        })
-        .collect();
-    let isrc = best_match(&candidates, &clean_title, &query.artist, query.duration)?;
-    let url = format!("https://lrc.red/s/{}.ttml", LyricsHTTP::encode_unreserved(&isrc));
-    let resp = http
-        .client
-        .get(&url)
-        .header("Accept", "application/xml, text/xml, text/plain, */*")
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
+            .collect();
+        let Some(isrc) = best_match(&candidates, &query.title, &query.artist, query.duration)
+            .filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric()))
+        else {
+            continue;
+        };
+        let response = http
+            .client
+            .get(format!("{BASE}/s/{isrc}.ttml"))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        return TTMLParser::to_lrc(&response.text().await.ok()?);
     }
-    let ttml = resp.text().await.ok()?;
-    TTMLParser::to_lrc(&ttml)
+    None
+}
+
+fn is_youtube_id(id: &str) -> bool {
+    id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 // 2. YouLyPlus

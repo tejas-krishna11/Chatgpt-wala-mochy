@@ -1484,8 +1484,9 @@ impl LinkHub {
             let (entries, songs, head) = self.library.journal_since(device.pushed_seq).await;
             let first = device.last_sync_at == 0;
             let extra = if first { self.library.all_liked().await } else { Vec::new() };
-            if !entries.is_empty() || !extra.is_empty() {
-                let body = snapshot::changes_body(&entries, &songs, &extra);
+            let playlists = self.library.own_playlists().await;
+            if !entries.is_empty() || !extra.is_empty() || !playlists.is_empty() {
+                let body = snapshot::changes_body(&entries, &songs, &extra, &playlists);
                 let sent = self.signed(&self.client, format!("{}/changes", base), &live.key, Some(&body)).send().await;
                 match sent {
                     Ok(r) if r.status().is_success() => {

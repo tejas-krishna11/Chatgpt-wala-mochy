@@ -10,19 +10,25 @@ mod menu;
 mod metadata;
 mod modules;
 mod palette;
+mod profiles;
 mod sources;
+mod updater;
 mod youtube;
 
 use crate::library::{AppSettings, Library, LibrarySnapshot, LocalPlaylist, PlayerSession, ProviderMeta};
 use crate::link::{DeviceView, LinkHub, LinkStateView, PairingView, PlayerMirror, RemoteFile, RemoteView};
 use crate::local::LocalMusic;
 use crate::downloads::{DownloadManager, DownloadedTrack};
-use crate::lyrics::models::{Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, Script};
+use crate::lyrics::models::{
+    Lyrics, LyricsCandidate, LyricsOutcome, LyricsProvider, LyricsQuery, ProviderScanResult, Script,
+};
 use crate::lyrics::parser::LyricsParser;
 use crate::lyrics::service::LyricsService;
-use crate::modules::{ModuleManager, ModuleManifest};
+use crate::modules::{ModuleManager, ModuleManifest, WebModule};
 use crate::palette::{Palette, PaletteCache};
-use crate::integrations::IntegrationsService;
+use crate::integrations::{
+    DiscordCustomActivity, IntegrationsService, DISCORD_CLIENT_ID, LASTFM_KEY, LASTFM_SECRET,
+};
 use crate::metadata::{AboutSongInfo, CanvasResult, MetadataService};
 use crate::sources::SourceResolver;
 use base64::Engine;
@@ -304,9 +310,14 @@ async fn lyrics_get(
         }
     }
     let settings = state.library.get_settings().await;
+    let order_first = settings
+        .prefs
+        .get("lyricsOrderFirst")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let enabled = providers_for(&song, settings.ordered_enabled_providers());
     let query = LyricsQuery::from_song(&song, duration, lyrics_browse_id);
-    Ok(state.lyrics.lyrics(query, &enabled).await)
+    Ok(state.lyrics.lyrics(query, &enabled, order_first).await)
 }
 
 // youtube's own sources only know youtube's songs
@@ -1648,7 +1659,276 @@ async fn save_png_base64(
     Ok(true)
 }
 
+
+// ============================================================================
+// Profiles (v1.0.1)
+// ============================================================================
+
+#[tauri::command]
+async fn profiles_list() -> Result<profiles::Registry, String> {
+    tokio::task::spawn_blocking(profiles::load)
+        .await
+        .map_err(|e| format!("Failed loading profiles: {}", e))
+}
+
+#[tauri::command]
+async fn profiles_create(name: String) -> Result<profiles::Profile, String> {
+    tokio::task::spawn_blocking(move || profiles::create(&name))
+        .await
+        .map_err(|e| format!("Failed creating profile: {}", e))?
+}
+
+#[tauri::command]
+async fn profiles_rename(id: String, name: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || profiles::rename(&id, &name))
+        .await
+        .map_err(|e| format!("Failed renaming profile: {}", e))?
+}
+
+#[tauri::command]
+async fn profiles_delete(id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || profiles::delete(&id))
+        .await
+        .map_err(|e| format!("Failed deleting profile: {}", e))?
+}
+
+#[tauri::command]
+async fn profiles_set_active(id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || profiles::set_active(&id))
+        .await
+        .map_err(|e| format!("Failed switching profile: {}", e))?
+}
+
+#[tauri::command]
+async fn profiles_set_passcode(id: String, passcode: Option<String>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || profiles::set_passcode(&id, passcode.as_deref()))
+        .await
+        .map_err(|e| format!("Failed setting passcode: {}", e))?
+}
+
+#[tauri::command]
+async fn profiles_check_passcode(id: String, passcode: String) -> Result<profiles::Check, String> {
+    tokio::task::spawn_blocking(move || profiles::check(&id, &passcode))
+        .await
+        .map_err(|e| format!("Failed checking passcode: {}", e))
+}
+
+// ============================================================================
+// Updater (v1.0.1)
+// ============================================================================
+
+#[tauri::command]
+async fn updater_check(
+    current_version: Option<String>,
+    previews: Option<bool>,
+) -> Result<Option<updater::Release>, String> {
+    let ver = current_version
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+    let http = reqwest::Client::new();
+    updater::check(&http, &ver, previews.unwrap_or(false)).await
+}
+
+#[tauri::command]
+async fn updater_download_and_install(
+    app: AppHandle,
+    release: updater::Release,
+) -> Result<String, String> {
+    let http = reqwest::Client::new();
+    let app_for_progress = app.clone();
+    let prepared = updater::download(&http, &release, move |pct| {
+        let _ = app_for_progress.emit("updater://progress", pct);
+    })
+    .await?;
+    let version = prepared.version.clone();
+    updater::install(&prepared)?;
+    Ok(version)
+}
+
+// ============================================================================
+// Web Modules (v1.0.1)
+// ============================================================================
+
+#[tauri::command]
+async fn web_modules_list(state: State<'_, AppState>) -> Result<Vec<WebModule>, String> {
+    let dir = state.library.data_dir();
+    Ok(modules::load_web_modules(&dir))
+}
+
+#[tauri::command]
+async fn web_modules_install(
+    state: State<'_, AppState>,
+    link: String,
+) -> Result<WebModule, String> {
+    let http = reqwest::Client::new();
+    let module = modules::fetch_web_module(&http, &link).await?;
+    let dir = state.library.data_dir();
+    let mut list = modules::load_web_modules(&dir);
+    list.retain(|m| m.id != module.id);
+    list.push(module.clone());
+    modules::save_web_modules(&dir, &list)?;
+    Ok(module)
+}
+
+#[tauri::command]
+async fn web_modules_toggle(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<WebModule, String> {
+    let dir = state.library.data_dir();
+    modules::set_web_module_enabled(&dir, &id, enabled)
+}
+
+#[tauri::command]
+async fn web_modules_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let dir = state.library.data_dir();
+    modules::remove_web_module(&dir, &id)
+}
+
+#[tauri::command]
+async fn web_modules_set_setting(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    value: String,
+) -> Result<WebModule, String> {
+    let dir = state.library.data_dir();
+    modules::set_web_module_setting(&dir, &id, &key, value)
+}
+
+// ============================================================================
+// Lyrics Live Scanner & Library Listen/Cover Stats (v1.0.1)
+// ============================================================================
+
+#[tauri::command]
+async fn lyrics_scan_providers(
+    state: State<'_, AppState>,
+    song: SongItem,
+    duration: Option<i64>,
+    lyrics_browse_id: Option<String>,
+) -> Result<Vec<ProviderScanResult>, String> {
+    let settings = state.library.get_settings().await;
+    let enabled = providers_for(&song, settings.ordered_enabled_providers());
+    let query = LyricsQuery::from_song(&song, duration, lyrics_browse_id);
+    Ok(state.lyrics.scan_providers(query, &enabled).await)
+}
+
+#[tauri::command]
+async fn library_record_listen(
+    state: State<'_, AppState>,
+    song: SongItem,
+    started_at: i64,
+    listened_ms: i64,
+) -> Result<(), String> {
+    state
+        .library
+        .record_listen(song, started_at, listened_ms)
+        .await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn library_set_playlist_cover(
+    state: State<'_, AppState>,
+    id: String,
+    cover: Option<String>,
+) -> Result<bool, String> {
+    Ok(state.library.set_playlist_cover(&id, cover).await)
+}
+
+#[tauri::command]
+async fn library_listened_minutes(state: State<'_, AppState>) -> Result<i64, String> {
+    Ok(state.library.listened_minutes().await)
+}
+
+// ============================================================================
+// External Browser, Last.fm OAuth, ListenBrainz & Discord Status (v1.0.1)
+// ============================================================================
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<bool, String> {
+    Ok(integrations::open_in_browser(&url))
+}
+
+#[tauri::command]
+async fn lastfm_begin_auth(
+    state: State<'_, AppState>,
+    api_key: Option<String>,
+    api_secret: Option<String>,
+) -> Result<Value, String> {
+    let key = api_key
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| LASTFM_KEY.map(str::to_string))
+        .ok_or_else(|| "Last.fm API key is not configured.".to_string())?;
+    let secret = api_secret
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| LASTFM_SECRET.map(str::to_string))
+        .ok_or_else(|| "Last.fm API secret is not configured.".to_string())?;
+    let token = state.integrations.lastfm_get_token(&key, &secret).await?;
+    let approve_url = IntegrationsService::lastfm_approve_url(&key, &token);
+    Ok(serde_json::json!({
+        "token": token,
+        "approveUrl": approve_url,
+    }))
+}
+
+#[tauri::command]
+async fn lastfm_complete_auth(
+    state: State<'_, AppState>,
+    token: String,
+    api_key: Option<String>,
+    api_secret: Option<String>,
+) -> Result<Value, String> {
+    let key = api_key
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| LASTFM_KEY.map(str::to_string))
+        .ok_or_else(|| "Last.fm API key is not configured.".to_string())?;
+    let secret = api_secret
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| LASTFM_SECRET.map(str::to_string))
+        .ok_or_else(|| "Last.fm API secret is not configured.".to_string())?;
+    let (username, session_key) = state
+        .integrations
+        .lastfm_finish_auth(&key, &secret, &token)
+        .await?;
+    Ok(serde_json::json!({
+        "username": username,
+        "sessionKey": session_key,
+    }))
+}
+
+#[tauri::command]
+async fn listenbrainz_validate_token(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<String, String> {
+    state.integrations.listenbrainz_validate_token(&token).await
+}
+
+#[tauri::command]
+async fn discord_get_status(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.integrations.discord_status().await)
+}
+
+#[tauri::command]
+async fn discord_set_custom_activity(
+    state: State<'_, AppState>,
+    client_id: Option<String>,
+    activity: Option<DiscordCustomActivity>,
+) -> Result<(), String> {
+    let cid = client_id
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| DISCORD_CLIENT_ID.map(str::to_string))
+        .unwrap_or_default();
+    state
+        .integrations
+        .discord_set_custom_activity(&cid, activity)
+        .await
+}
+
 fn main() {
+    updater::tidy();
     let innertube = InnerTube::new();
     let lyrics = LyricsService::new(innertube.clone());
     let library = Library::new();
@@ -1806,6 +2086,30 @@ fn main() {
             cloud_backup_download,
             check_app_update,
             save_png_base64,
+            profiles_list,
+            profiles_create,
+            profiles_rename,
+            profiles_delete,
+            profiles_set_active,
+            profiles_set_passcode,
+            profiles_check_passcode,
+            updater_check,
+            updater_download_and_install,
+            web_modules_list,
+            web_modules_install,
+            web_modules_toggle,
+            web_modules_remove,
+            web_modules_set_setting,
+            lyrics_scan_providers,
+            library_record_listen,
+            library_set_playlist_cover,
+            library_listened_minutes,
+            open_external_url,
+            lastfm_begin_auth,
+            lastfm_complete_auth,
+            listenbrainz_validate_token,
+            discord_get_status,
+            discord_set_custom_activity,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mochy");

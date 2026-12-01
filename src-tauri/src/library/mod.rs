@@ -4,7 +4,7 @@ use chrono::{Datelike, Local, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -19,6 +19,8 @@ pub struct LibrarySong {
     pub liked_at: Option<i64>,
     pub last_played_at: Option<i64>,
     pub play_count: usize,
+    #[serde(default)]
+    pub listened_ms: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -29,6 +31,8 @@ pub struct LocalPlaylist {
     pub created_at: i64,
     pub song_ids: Vec<String>,
     pub is_pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -300,6 +304,8 @@ pub struct PlaylistSummary {
     pub song_ids: Vec<String>,
     pub is_pinned: bool,
     pub covers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     // set for a playlist mirrored from a paired device
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_name: Option<String>,
@@ -329,13 +335,7 @@ pub struct Library {
 
 impl Library {
     pub fn new() -> Arc<Self> {
-        let folder_name = if std::env::var("MOCHY_TOUR_DIR").is_ok() {
-            "Mochy-tour"
-        } else {
-            "Mochy"
-        };
-        let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-        let dir = base.join(folder_name);
+        let dir = crate::profiles::active_data_dir();
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("Library.json");
 
@@ -369,6 +369,20 @@ impl Library {
         self.path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."))
     }
 
+    // where picked playlist cover pictures are stored on disk
+    pub fn covers_dir(&self) -> PathBuf {
+        self.data_dir().join("playlist_covers")
+    }
+
+    fn remove_managed_cover(&self, cover: Option<&str>) {
+        let Some(path) = cover.map(Path::new) else {
+            return;
+        };
+        if path.parent() == Some(self.covers_dir().as_path()) {
+            let _ = fs::remove_file(path);
+        }
+    }
+
     async fn write_atomic(&self, json: String) {
         let _guard = self.save_lock.lock().await;
         let tmp = self.path.with_extension("json.tmp");
@@ -394,6 +408,7 @@ impl Library {
                 liked_at: None,
                 last_played_at: None,
                 play_count: 0,
+                listened_ms: 0,
             });
         entry.item.title = song.title.clone();
         if !song.artists.is_empty() {
@@ -477,6 +492,57 @@ impl Library {
         if let Some(json) = json {
             self.write_atomic(json).await;
         }
+    }
+
+    // a play that's over: how long it was really heard, counted towards listening stats and device sync
+    pub async fn record_listen(&self, song: SongItem, started_at: i64, listened_ms: i64) {
+        if listened_ms < 5_000 {
+            return;
+        }
+        let json = {
+            let mut store = self.data.write().await;
+            let entry = Self::upsert_song(&mut store, &song);
+            entry.listened_ms += listened_ms;
+            if Self::journaled(&song) {
+                Self::journal(&mut store, "play", &song.id, started_at, listened_ms);
+            }
+            serde_json::to_string_pretty(&*store).ok()
+        };
+        if let Some(json) = json {
+            self.write_atomic(json).await;
+        }
+    }
+
+    // playlists made on this computer with their songs, for a paired device to keep a copy of
+    pub async fn own_playlists(&self) -> Vec<(LocalPlaylist, Vec<SongItem>)> {
+        let store = self.data.read().await;
+        store
+            .playlists
+            .iter()
+            .map(|p| {
+                (
+                    p.clone(),
+                    p.song_ids
+                        .iter()
+                        .filter_map(|id| store.songs.get(id))
+                        .map(|s| s.item.clone())
+                        .filter(Self::journaled)
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    // minutes really listened on this computer, across every song
+    pub async fn listened_minutes(&self) -> i64 {
+        self.data
+            .read()
+            .await
+            .songs
+            .values()
+            .map(|s| s.listened_ms)
+            .sum::<i64>()
+            / 60_000
     }
 
     pub async fn is_liked(&self, id: &str) -> bool {
@@ -721,6 +787,7 @@ impl Library {
                 created_at: Self::now_ms(),
                 song_ids: Vec::new(),
                 is_pinned: true,
+                cover: None,
             };
             store.playlists.push(playlist.clone());
             (playlist, serde_json::to_string_pretty(&*store).ok())
@@ -729,6 +796,27 @@ impl Library {
             self.write_atomic(json).await;
         }
         playlist
+    }
+
+    // saves a generated style key or picked cover path, or clears it back to the songs' covers
+    pub async fn set_playlist_cover(&self, id: &str, cover: Option<String>) -> bool {
+        let next = cover.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+        let (found, old, json) = {
+            let mut store = self.data.write().await;
+            let Some(p) = store.playlists.iter_mut().find(|p| p.id == id) else {
+                return false;
+            };
+            let prev = p.cover.clone();
+            p.cover = next.clone();
+            (true, prev, serde_json::to_string_pretty(&*store).ok())
+        };
+        if let Some(json) = json {
+            self.write_atomic(json).await;
+        }
+        if found && old != next {
+            self.remove_managed_cover(old.as_deref());
+        }
+        found
     }
 
     pub async fn rename_playlist(&self, id: &str, name: String) {
@@ -762,14 +850,20 @@ impl Library {
     }
 
     pub async fn delete_playlist(&self, id: &str) {
-        let json = {
+        let (old, json) = {
             let mut store = self.data.write().await;
+            let prev = store
+                .playlists
+                .iter()
+                .find(|p| p.id == id)
+                .and_then(|p| p.cover.clone());
             store.playlists.retain(|p| p.id != id);
-            serde_json::to_string_pretty(&*store).ok()
+            (prev, serde_json::to_string_pretty(&*store).ok())
         };
         if let Some(json) = json {
             self.write_atomic(json).await;
         }
+        self.remove_managed_cover(old.as_deref());
     }
 
     pub async fn add_to_playlist(&self, song: SongItem, playlist_id: &str) {
@@ -1026,6 +1120,7 @@ impl Library {
                     song_ids: p.song_ids.clone(),
                     is_pinned: p.is_pinned,
                     covers,
+                    cover: p.cover.clone(),
                     device_name: None,
                     device_id: None,
                 }
@@ -1048,6 +1143,7 @@ impl Library {
                     .filter(|t| !t.is_empty())
                     .take(4)
                     .collect(),
+                cover: None,
                 device_name: Some(p.device_name.clone()),
                 device_id: Some(p.device_id.clone()),
             })

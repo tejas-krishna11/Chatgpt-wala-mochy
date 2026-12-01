@@ -19,6 +19,15 @@ pub struct BackingVocal {
     pub words: Vec<LyricWord>,
 }
 
+// a reading drawn under the word it belongs to like furigana, the bytes of the line it covers and what it says
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ruby {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LyricLine {
@@ -32,6 +41,8 @@ pub struct LyricLine {
     pub sub_line: Option<String>,
     pub is_opposite_voice: bool,
     pub is_group_voice: bool,
+    #[serde(default)]
+    pub ruby: Vec<Ruby>,
 }
 
 impl LyricLine {
@@ -58,6 +69,7 @@ impl LyricLine {
             sub_line,
             is_opposite_voice,
             is_group_voice,
+            ruby: Vec::new(),
         }
     }
 }
@@ -104,6 +116,7 @@ pub enum LyricsProvider {
     QQMusic,
     Kugou,
     YouTubeCaptions,
+    Module,
 }
 
 impl LyricsProvider {
@@ -140,6 +153,7 @@ impl LyricsProvider {
             Self::QQMusic => "QQMusic",
             Self::Kugou => "Kugou",
             Self::YouTubeCaptions => "YouTubeCaptions",
+            Self::Module => "Module",
         }
     }
 
@@ -159,6 +173,7 @@ impl LyricsProvider {
             "QQMusic" => Some(Self::QQMusic),
             "Kugou" => Some(Self::Kugou),
             "YouTubeCaptions" => Some(Self::YouTubeCaptions),
+            "Module" => Some(Self::Module),
             _ => None,
         }
     }
@@ -179,6 +194,7 @@ impl LyricsProvider {
             Self::QQMusic => "QQ Music",
             Self::Kugou => "KuGou",
             Self::YouTubeCaptions => "YouTube Auto Captions",
+            Self::Module => "Module",
         }
     }
 
@@ -198,6 +214,7 @@ impl LyricsProvider {
             Self::QQMusic => "Best for Chinese songs",
             Self::Kugou => "Best for Chinese songs",
             Self::YouTubeCaptions => "Speech recognition, only when nothing else has lyrics",
+            Self::Module => "A module you added",
         }
     }
 
@@ -262,6 +279,22 @@ pub struct LyricsCandidate {
 pub struct LyricsOutcome {
     pub best: Option<Lyrics>,
     pub candidates: Vec<LyricsCandidate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderScanResult {
+    pub provider: LyricsProvider,
+    pub provider_name: String,
+    pub available: bool,
+    pub sync: Option<LyricsSync>,
+    pub sync_label: Option<String>,
+    pub line_count: usize,
+    pub has_duet: bool,
+    pub has_backing: bool,
+    pub script: Option<Script>,
+    pub latency_ms: u64,
+    pub candidate: Option<LyricsCandidate>,
 }
 
 #[derive(Clone, Debug)]

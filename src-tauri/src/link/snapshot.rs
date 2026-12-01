@@ -1,7 +1,7 @@
 // a phone's library as it sends it (its whole room database, gzipped) read into this app's own terms,
 // and this app's changes written as the rows that database takes
 
-use crate::library::{JournalEntry, RemoteLibrary};
+use crate::library::{JournalEntry, LocalPlaylist, RemoteLibrary};
 use crate::youtube::models::{AlbumRef, ArtistRef, SongItem};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -158,7 +158,7 @@ fn artist_row_id(artist: &ArtistRef) -> String {
 }
 
 // the journal as the phone's /changes takes it: rows for songs it may not know, then plays, likes and unlikes
-pub fn changes_body(entries: &[JournalEntry], songs: &[(SongItem, Option<i64>)], extra_likes: &[(SongItem, i64)]) -> Value {
+pub fn changes_body(entries: &[JournalEntry], songs: &[(SongItem, Option<i64>)], extra_likes: &[(SongItem, i64)], playlists: &[(LocalPlaylist, Vec<SongItem>)]) -> Value {
     let now = chrono::Utc::now().timestamp_millis();
     let mut song_rows = Vec::new();
     let mut artist_rows = Vec::new();
@@ -195,6 +195,25 @@ pub fn changes_body(entries: &[JournalEntry], songs: &[(SongItem, Option<i64>)],
     for (song, at) in extra_likes {
         add_song(song, Some(*at));
     }
+    let mut listed = HashSet::new();
+    for (_, list) in playlists {
+        for song in list {
+            if listed.insert(song.id.clone()) {
+                add_song(song, None);
+            }
+        }
+    }
+    let lists: Vec<Value> = playlists
+        .iter()
+        .map(|(p, list)| {
+            json!({
+                "id": p.id,
+                "name": p.name,
+                "createdAt": p.created_at,
+                "songIds": list.iter().map(|s| s.id.clone()).collect::<Vec<_>>()
+            })
+        })
+        .collect();
 
     // the last word on each song decides whether it's liked or not
     let mut verdict: HashMap<&str, bool> = HashMap::new();
@@ -224,6 +243,7 @@ pub fn changes_body(entries: &[JournalEntry], songs: &[(SongItem, Option<i64>)],
         "unliked": unliked,
         "added": [],
         "removed": [],
+        "playlists": lists,
     })
 }
 
@@ -253,7 +273,7 @@ mod tests {
             JournalEntry { seq: 3, kind: "unlike".into(), song_id: "b".into(), at: 3, play_time: 0 },
             JournalEntry { seq: 4, kind: "play".into(), song_id: "a".into(), at: 4, play_time: 200_000 },
         ];
-        let body = changes_body(&entries, &[(song("a"), Some(1)), (song("b"), None)], &[]);
+        let body = changes_body(&entries, &[(song("a"), Some(1)), (song("b"), None)], &[], &[]);
         assert_eq!(body["liked"], json!(["a"]));
         assert_eq!(body["unliked"], json!(["b"]));
         assert_eq!(body["plays"][0]["playTime"], json!(200_000));

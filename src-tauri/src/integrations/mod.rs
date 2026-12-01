@@ -9,9 +9,92 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+use serde::{Deserialize, Serialize};
+
 const LASTFM_ENDPOINT: &str = "https://ws.audioscrobbler.com/2.0/";
 const LIBREFM_ENDPOINT: &str = "https://libre.fm/2.0/";
 const LISTENBRAINZ_ENDPOINT: &str = "https://api.listenbrainz.org/1/submit-listens";
+const LISTENBRAINZ_VALIDATE_ENDPOINT: &str = "https://api.listenbrainz.org/1/validate-token";
+
+pub const LASTFM_KEY: Option<&str> = option_env!("LASTFM_API_KEY");
+pub const LASTFM_SECRET: Option<&str> = option_env!("LASTFM_SECRET");
+pub const DISCORD_CLIENT_ID: Option<&str> = option_env!("DISCORD_CLIENT_ID");
+
+/// Opens an external HTTP(S) URL in the user's default browser.
+pub fn open_in_browser(url: &str) -> bool {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(trimmed).spawn();
+    #[cfg(target_os = "windows")]
+    let result = std::process::Command::new("cmd")
+        .args(["/C", "start", "", trimmed])
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(trimmed).spawn();
+    #[cfg(not(any(unix, windows)))]
+    let result: std::io::Result<std::process::Child> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unsupported platform",
+    ));
+    result.is_ok()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscordButton {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscordCustomActivity {
+    // 2 means Listening, 0 means Playing
+    pub kind: Option<u8>,
+    pub details: Option<String>,
+    pub state: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub large_image: Option<String>,
+    pub large_text: Option<String>,
+    pub small_image: Option<String>,
+    pub small_text: Option<String>,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    #[serde(default)]
+    pub buttons: Vec<DiscordButton>,
+}
+
+/// Normalizes a Discord RPC line to Discord's length rules (min 2 chars, max `max` chars).
+pub fn discord_line(text: &str, max: usize) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = text.chars().count();
+    match count {
+        0 => None,
+        1 => Some(format!("{text}\u{2800}")),
+        n if n > max => Some(format!(
+            "{}\u{2026}",
+            text.chars()
+                .take(max.saturating_sub(1))
+                .collect::<String>()
+                .trim_end()
+        )),
+        _ => Some(text),
+    }
+}
+
+/// Fills `{name}`, `{artist}`, `{album}`, and `{app}` placeholders in Discord RPC templates.
+pub fn discord_fill(template: &str, title: &str, artist: &str, album: &str) -> String {
+    template
+        .replace("{name}", title)
+        .replace("{artist}", artist)
+        .replace("{album}", album)
+        .replace("{app}", "Mochy")
+}
 
 // ============================================================================
 // Pure-Rust RFC 1321 MD5
@@ -367,6 +450,148 @@ impl IntegrationsService {
             return Err(format!("ListenBrainz HTTP {}: {}", status, body));
         }
         Ok(())
+    }
+
+    /// Step 1 of Last.fm browser OAuth: requests a one-time auth token.
+    pub async fn lastfm_get_token(&self, api_key: &str, api_secret: &str) -> Result<String, String> {
+        if api_key.trim().is_empty() || api_secret.trim().is_empty() {
+            return Err("Last.fm API key and secret are required.".to_string());
+        }
+        let mut params = BTreeMap::new();
+        params.insert("api_key".to_string(), api_key.trim().to_string());
+        params.insert("method".to_string(), "auth.getToken".to_string());
+
+        let sig = sign_audioscrobbler(&params, api_secret.trim());
+        let body = build_signed_form_body(&params, &sig);
+
+        let resp = self
+            .client
+            .post(LASTFM_ENDPOINT)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| format!("Last.fm token request failed: {}", e))?;
+
+        let json: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Last.fm token JSON error: {}", e))?;
+
+        if let Some(msg) = json
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|_| json.get("error").is_some())
+        {
+            return Err(format!("Last.fm error: {}", msg));
+        }
+
+        json.get("token")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| "Last.fm didn't hand out a sign-in token.".to_string())
+    }
+
+    /// Step 2 of Last.fm browser OAuth: builds the browser approval URL.
+    pub fn lastfm_approve_url(api_key: &str, token: &str) -> String {
+        format!(
+            "https://www.last.fm/api/auth/?api_key={}&token={}",
+            api_key.trim(),
+            token.trim()
+        )
+    }
+
+    /// Step 3 of Last.fm browser OAuth: exchanges an approved token for `(username, session_key)`.
+    pub async fn lastfm_finish_auth(
+        &self,
+        api_key: &str,
+        api_secret: &str,
+        token: &str,
+    ) -> Result<(String, String), String> {
+        if api_key.trim().is_empty() || api_secret.trim().is_empty() || token.trim().is_empty() {
+            return Err("Last.fm API key, secret, and token are required.".to_string());
+        }
+        let mut params = BTreeMap::new();
+        params.insert("api_key".to_string(), api_key.trim().to_string());
+        params.insert("method".to_string(), "auth.getSession".to_string());
+        params.insert("token".to_string(), token.trim().to_string());
+
+        let sig = sign_audioscrobbler(&params, api_secret.trim());
+        let body = build_signed_form_body(&params, &sig);
+
+        let resp = self
+            .client
+            .post(LASTFM_ENDPOINT)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| format!("Last.fm session request failed: {}", e))?;
+
+        let json: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Last.fm session JSON error: {}", e))?;
+
+        if let Some(msg) = json
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|_| json.get("error").is_some())
+        {
+            return Err(format!("Last.fm error: {}", msg));
+        }
+
+        let session = json
+            .get("session")
+            .ok_or_else(|| "Last.fm session not yet approved.".to_string())?;
+        let username = session
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| "Last.fm session missing username.".to_string())?;
+        let key = session
+            .get("key")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| "Last.fm session missing key.".to_string())?;
+        Ok((username, key))
+    }
+
+    /// Validates a ListenBrainz user token and returns the associated username.
+    pub async fn listenbrainz_validate_token(&self, token: &str) -> Result<String, String> {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            return Err("ListenBrainz token is required.".to_string());
+        }
+        let resp = self
+            .client
+            .get(LISTENBRAINZ_VALIDATE_ENDPOINT)
+            .header(reqwest::header::AUTHORIZATION, format!("Token {}", trimmed))
+            .timeout(Duration::from_secs(12))
+            .send()
+            .await
+            .map_err(|_| "Couldn't reach ListenBrainz. Check your connection.".to_string())?;
+
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|_| "ListenBrainz sent something unexpected.".to_string())?;
+
+        if body.get("valid").and_then(Value::as_bool) == Some(true) {
+            Ok(body
+                .get("user_name")
+                .and_then(Value::as_str)
+                .unwrap_or("you")
+                .to_string())
+        } else {
+            Err("That token didn't work. Copy it again from your ListenBrainz settings.".into())
+        }
     }
 
     // ========================================================================
@@ -739,6 +964,128 @@ impl IntegrationsService {
         Ok(())
     }
 
+    pub async fn discord_status(&self) -> String {
+        let guard = self.discord.lock().await;
+        if guard.is_some() {
+            "connected".to_string()
+        } else {
+            "disconnected".to_string()
+        }
+    }
+
+    pub async fn discord_set_custom_activity(
+        &self,
+        client_id: &str,
+        custom: Option<DiscordCustomActivity>,
+    ) -> Result<(), String> {
+        let cid = if client_id.trim().is_empty() {
+            DISCORD_CLIENT_ID.unwrap_or("")
+        } else {
+            client_id.trim()
+        };
+        if cid.is_empty() {
+            return Ok(());
+        }
+        let Some(act) = custom else {
+            return self.discord_clear().await;
+        };
+
+        let mut guard = self.discord.lock().await;
+        let needs_connect = match guard.as_ref() {
+            Some(conn) => conn.client_id != cid,
+            None => true,
+        };
+        if needs_connect {
+            *guard = match connect_discord_ipc(cid).await {
+                Ok(conn) => Some(conn),
+                Err(_) => return Ok(()),
+            };
+        }
+
+        let title = act.title.as_deref().unwrap_or("");
+        let artist = act.artist.as_deref().unwrap_or("");
+        let album = act.album.as_deref().unwrap_or("");
+
+        let mut activity = serde_json::Map::new();
+        activity.insert("type".to_string(), json!(act.kind.unwrap_or(2)));
+        activity.insert("instance".to_string(), json!(false));
+
+        if let Some(raw_details) = act.details.as_deref() {
+            let filled = discord_fill(raw_details, title, artist, album);
+            if let Some(d) = discord_line(&filled, 128) {
+                activity.insert("details".to_string(), Value::String(d));
+            }
+        }
+        if let Some(raw_state) = act.state.as_deref() {
+            let filled = discord_fill(raw_state, title, artist, album);
+            if let Some(s) = discord_line(&filled, 128) {
+                activity.insert("state".to_string(), Value::String(s));
+            }
+        }
+
+        if act.start_ms.is_some() || act.end_ms.is_some() {
+            let mut timestamps = serde_json::Map::new();
+            if let Some(s) = act.start_ms {
+                timestamps.insert("start".to_string(), json!(s));
+            }
+            if let Some(e) = act.end_ms {
+                timestamps.insert("end".to_string(), json!(e));
+            }
+            activity.insert("timestamps".to_string(), Value::Object(timestamps));
+        }
+
+        if let Some(large) = act.large_image.as_deref().filter(|u| !u.trim().is_empty()) {
+            let mut assets = serde_json::Map::new();
+            assets.insert("large_image".to_string(), Value::String(large.to_string()));
+            if let Some(raw_lt) = act.large_text.as_deref() {
+                let filled = discord_fill(raw_lt, title, artist, album);
+                if let Some(lt) = discord_line(&filled, 128) {
+                    assets.insert("large_text".to_string(), Value::String(lt));
+                }
+            }
+            if let Some(small) = act.small_image.as_deref().filter(|u| !u.trim().is_empty()) {
+                assets.insert("small_image".to_string(), Value::String(small.to_string()));
+                if let Some(raw_st) = act.small_text.as_deref() {
+                    let filled = discord_fill(raw_st, title, artist, album);
+                    if let Some(st) = discord_line(&filled, 128) {
+                        assets.insert("small_text".to_string(), Value::String(st));
+                    }
+                }
+            }
+            activity.insert("assets".to_string(), Value::Object(assets));
+        }
+
+        let buttons: Vec<Value> = act
+            .buttons
+            .iter()
+            .filter(|b| !b.label.trim().is_empty() && (b.url.starts_with("https://") || b.url.starts_with("http://")))
+            .take(2)
+            .filter_map(|b| {
+                let label = discord_line(&discord_fill(&b.label, title, artist, album), 32)?;
+                Some(json!({ "label": label, "url": b.url }))
+            })
+            .collect();
+        if !buttons.is_empty() {
+            activity.insert("buttons".to_string(), Value::Array(buttons));
+        }
+
+        let payload = json!({
+            "cmd": "SET_ACTIVITY",
+            "args": {
+                "pid": std::process::id(),
+                "activity": Value::Object(activity)
+            },
+            "nonce": Uuid::new_v4().to_string()
+        });
+
+        if let Some(conn) = guard.as_mut() {
+            if send_discord_frame(conn, 1, &payload).await.is_err() {
+                *guard = None;
+            }
+        }
+        Ok(())
+    }
+
     // ========================================================================
     // WebDAV Cloud Backup
     // ========================================================================
@@ -950,7 +1297,7 @@ async fn connect_discord_ipc(client_id: &str) -> Result<DiscordConnection, Strin
     let mut stream_opt = None;
     'outer: for dir in &dirs {
         let base = dir.trim_end_matches('/');
-        for sub in ["", "/app/com.discordapp.Discord", "/snap.discord"] {
+        for sub in ["", "/app/com.discordapp.Discord", "/snap.discord", "/.flatpak/dev.vencord.Vesktop/xdg-run"] {
             for i in 0..10 {
                 let path = format!("{}{}/discord-ipc-{}", base, sub, i);
                 if let Ok(stream) = tokio::net::UnixStream::connect(&path).await {
